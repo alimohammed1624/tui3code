@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "bun src/bin.ts",
     "start": "bun src/bin.ts",
+    "build:binary": "bun scripts/build-binary.ts",
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {

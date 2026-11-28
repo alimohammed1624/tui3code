@@ -1,0 +1,112 @@
+name: TUI3 release
+
+on:
+  push:
+    tags:
+      - "tui3-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and publish, e.g. tui3-v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tui3-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: tui3-linux-x64
+          - runner: ubuntu-24.04-arm
+            asset: tui3-linux-arm64
+          - runner: macos-15-intel
+            asset: tui3-darwin-x64
+          - runner: macos-15
+            asset: tui3-darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.TAG }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: |
+            args:
+              - --filter=@t3tools/tui...
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Build
+        working-directory: apps/tui
+        run: bun scripts/build-binary.ts --version "${TAG#tui3-v}" --outdir "$RUNNER_TEMP/out"
+
+      - name: Smoke test
+        run: |
+          "$RUNNER_TEMP/out/tui3" --version
+          "$RUNNER_TEMP/out/tui3" --help > /dev/null
+
+      - name: Package
+        run: |
+          tar -C "$RUNNER_TEMP/out" -czf "$RUNNER_TEMP/${{ matrix.asset }}.tar.gz" tui3
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ runner.temp }}/${{ matrix.asset }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum tui3-*.tar.gz > checksums.txt && cat checksums.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "TUI3 Code ${TAG#tui3-v}" \
+              --notes "Install: \`curl -fsSL https://raw.githubusercontent.com/${GH_REPO}/main/install.sh | sh\`" \
+              --latest
+          fi

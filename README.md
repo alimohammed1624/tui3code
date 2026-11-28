@@ -19,40 +19,47 @@ official web and mobile apps (`packages/client-runtime`) and draws with
 
 ## Quick start
 
-You need [Bun](https://bun.sh), [Vite+](https://viteplus.dev/guide/) (`vp`), and a running T3 Code
-server with at least one agent signed in (for example `claude auth login` or `codex login`).
+You need a running T3 Code server with at least one agent signed in (for example
+`claude auth login` or `codex login`). If you don't already run the desktop app or `t3`, start one
+with `npx t3@latest`.
 
-1. Start a server, if you don't already run the desktop app or `t3`:
-
-   ```sh
-   npx t3@latest
-   ```
-
-2. Get a pairing link from the server:
+1. Install TUI3 Code (Linux and macOS, x64 and arm64):
 
    ```sh
-   npx t3@latest pair
+   curl -fsSL https://raw.githubusercontent.com/alimohammed1624/tui3code/main/install.sh | sh
    ```
 
-3. Clone this repository, install, and connect:
+   This puts a single `tui3` binary in `~/.local/bin`. Set `TUI3_INSTALL_DIR` to install
+   elsewhere or `TUI3_VERSION` to pin a version. Run it again to upgrade.
+
+2. Get a pairing link from the server (`npx t3@latest pair`) and connect:
 
    ```sh
-   git clone https://github.com/alimohammed1624/tui3code.git
-   cd tui3code
-   vp i
-   bun apps/tui/src/bin.ts --pair '<pairing link>'
+   tui3 --pair '<pairing link>'
    ```
 
-The server is remembered. Next time, run `bun apps/tui/src/bin.ts` (or `vp run dev:tui`).
+The server is remembered. Next time, just run `tui3`.
 
 To use a token instead of a pairing link:
 
 ```sh
-bun apps/tui/src/bin.ts --url http://127.0.0.1:3773 --token "$(npx t3@latest auth session issue --token-only)"
+tui3 --url http://127.0.0.1:3773 --token "$(npx t3@latest auth session issue --token-only)"
 ```
 
 Press `F1` (or `?` outside the composer) to see every key. See [`apps/tui/README.md`](./apps/tui/README.md)
 for config locations and options.
+
+### Building from source
+
+With [Bun](https://bun.sh) and [Vite+](https://viteplus.dev/guide/) (`vp`):
+
+```sh
+git clone https://github.com/alimohammed1624/tui3code.git
+cd tui3code
+vp i
+bun apps/tui/src/bin.ts --pair '<pairing link>'   # run from source
+cd apps/tui && bun run build:binary                # or build a standalone dist/tui3
+```
 
 ## Features
 

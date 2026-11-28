@@ -3,20 +3,31 @@
 A terminal client for a stock T3 Code server. It uses the same connection and state code as the
 web and mobile apps (`@t3tools/client-runtime`) and draws with [OpenTUI](https://github.com/anomalyco/opentui).
 
-Requires [Bun](https://bun.sh).
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alimohammed1624/tui3code/main/install.sh | sh
+```
+
+The installer puts a standalone `tui3` binary (no Bun or Node needed) in `~/.local/bin`, or in
+`TUI3_INSTALL_DIR`. Set `TUI3_VERSION` to pin a version; run it again to upgrade.
 
 ## Connect
 
 ```sh
 # With a pairing link from `t3 pair` (or the server's startup log):
-bun apps/tui/src/bin.ts --pair 'http://127.0.0.1:3773/pair#token=...'
+tui3 --pair 'http://127.0.0.1:3773/pair#token=...'
 
 # Or with a bearer token from `t3 auth session issue --token-only`:
-bun apps/tui/src/bin.ts --url http://127.0.0.1:3773 --token <token>
+tui3 --url http://127.0.0.1:3773 --token <token>
 
 # Later runs reopen every saved server:
-bun apps/tui/src/bin.ts        # or: vp run dev:tui
+tui3
 ```
+
+From a checkout, run `bun apps/tui/src/bin.ts` (or `vp run dev:tui`) instead of `tui3`, with the
+same options. `bun run build:binary` in this folder builds `dist/tui3` for the current platform;
+`.github/workflows/tui3-release.yml` builds every platform when a `tui3-v*` tag is pushed.
 
 Saved servers live in `$XDG_CONFIG_HOME/tui3code/connections.json` (mode 600). Set
 `TUI3_CONFIG_DIR` to use another folder; `--forget` removes them. Diagnostics go to `tui3.log`
