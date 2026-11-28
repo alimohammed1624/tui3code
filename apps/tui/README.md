@@ -10,7 +10,8 @@ curl -fsSL https://raw.githubusercontent.com/alimohammed1624/tui3code/main/insta
 ```
 
 The installer puts a standalone `tui3` binary (no Bun or Node needed) in `~/.local/bin`, or in
-`TUI3_INSTALL_DIR`. Set `TUI3_VERSION` to pin a version; run it again to upgrade.
+`TUI3_INSTALL_DIR`. Set `TUI3_VERSION` to install a specific version. `tui3` updates itself on
+startup when a new release is out; set `TUI3_NO_UPDATE=1` to stay on your version.
 
 ## Connect
 

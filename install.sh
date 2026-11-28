@@ -7,7 +7,7 @@
 #   TUI3_VERSION      version to install, e.g. 0.1.0 (default: latest release)
 #   TUI3_INSTALL_DIR  where to put the binary (default: $HOME/.local/bin)
 #
-# Running it again upgrades an existing install.
+# Running it again upgrades an existing install; tui3 also updates itself on startup.
 set -eu
 
 REPO="alimohammed1624/tui3code"

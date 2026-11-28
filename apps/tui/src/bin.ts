@@ -23,7 +23,8 @@ Options:
   -v, --version     show the version
 
 Saved servers live in ${catalogPath()}.
-Set TUI3_CONFIG_DIR to keep them somewhere else.`;
+Set TUI3_CONFIG_DIR to keep them somewhere else.
+Release builds update themselves on startup; set TUI3_NO_UPDATE=1 to turn that off.`;
 
 function fail(message: string): never {
   process.stderr.write(`${APP_NAME}: ${message}\n`);
@@ -68,6 +69,9 @@ if ((values.url === undefined) !== (values.token === undefined)) {
 if (values.pair !== undefined && values.url !== undefined) {
   fail("use either --pair or --url with --token, not both.");
 }
+
+const { updateOnStartup, relaunch } = await import("./update.ts");
+if (await updateOnStartup()) await relaunch();
 
 // Loaded after argument handling so `--help` answers without starting the runtime.
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");

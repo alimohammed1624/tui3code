@@ -34,7 +34,8 @@ with `npx t3@latest`.
    ```
 
    This puts a single `tui3` binary in `~/.local/bin`. Set `TUI3_INSTALL_DIR` to install
-   elsewhere or `TUI3_VERSION` to pin a version. Run it again to upgrade.
+   elsewhere or `TUI3_VERSION` to install a specific version. `tui3` updates itself on
+   startup when a new release is out; set `TUI3_NO_UPDATE=1` to stay on your version.
 
 2. Get a pairing link from the server (`npx t3@latest pair`) and connect:
 
