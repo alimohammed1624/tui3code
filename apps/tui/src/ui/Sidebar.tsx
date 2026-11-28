@@ -58,11 +58,16 @@ export function Sidebar(props: {
           const bg = selected ? colors.selection : colors.bg;
           if (row.kind === "environment") {
             return (
-              <text key={row.key} bg={bg}>
-                <span fg={PHASE_COLOR[row.phase] ?? colors.muted}>{"◉ "}</span>
-                <span fg={colors.text}>{truncate(row.label, inner - 14)}</span>
-                <span fg={colors.dim}>{` ${row.phase}`}</span>
-              </text>
+              <box key={row.key} flexDirection="column">
+                <text bg={bg}>
+                  <span fg={PHASE_COLOR[row.phase] ?? colors.muted}>{"◉ "}</span>
+                  <span fg={colors.text}>{truncate(row.label, inner - 14)}</span>
+                  <span fg={colors.dim}>{` ${row.phase}`}</span>
+                </text>
+                {row.error ? (
+                  <text fg={colors.danger} wrapMode="word">{`  ${row.error}`}</text>
+                ) : null}
+              </box>
             );
           }
           if (row.kind === "project") {

@@ -3,10 +3,12 @@ import {
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
+  ConnectionBlockedError,
   ConnectionOnboarding,
   EnvironmentRegistry,
   mapRemoteEnvironmentError,
 } from "@t3tools/client-runtime/connection";
+import { fetchRemoteSessionState } from "@t3tools/client-runtime/authorization";
 import {
   deriveWsBaseUrl,
   fetchRemoteEnvironmentDescriptor,
@@ -48,6 +50,17 @@ export const connectBearerToken = createRuntimeCommand(connectionAtomRuntime, {
     const descriptor = yield* fetchRemoteEnvironmentDescriptor({ httpBaseUrl }).pipe(
       Effect.mapError(mapRemoteEnvironmentError),
     );
+    // A token from another server's data folder, or one that expired or was revoked, would
+    // otherwise be saved and only show up later as a connection error with no reason.
+    const session = yield* fetchRemoteSessionState({ httpBaseUrl, bearerToken: input.token }).pipe(
+      Effect.mapError(mapRemoteEnvironmentError),
+    );
+    if (!session.authenticated) {
+      return yield* new ConnectionBlockedError({
+        reason: "authentication",
+        detail: `${descriptor.label} at ${new URL(httpBaseUrl).origin} rejected this token. Issue one on that server (t3 auth session issue --token-only, with the same --base-dir the server runs with) or use --pair.`,
+      });
+    }
     const connectionId = `bearer:${descriptor.environmentId}:${new URL(httpBaseUrl).origin}`;
     const registration = new BearerConnectionRegistration({
       target: new BearerConnectionTarget({

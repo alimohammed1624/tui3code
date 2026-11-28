@@ -32,14 +32,26 @@ export function FilterList<T>(props: {
   readonly visibleRows: number;
   /** Extra Ctrl+key actions on the highlighted row. */
   readonly ctrlActions?: Readonly<Record<string, (value: T) => void>>;
+  /** Ctrl+key actions that do not need a row, such as changing what the list shows. */
+  readonly ctrlCommands?: Readonly<Record<string, () => void>>;
+  /** Reopen on this row and filter, so a list that hides behind a dialog comes back as it was. */
+  readonly initialKey?: string | null;
+  readonly initialFilter?: string;
+  readonly onPosition?: (key: string | null, filter: string) => void;
 }) {
-  const [filter, setFilter] = useState("");
-  const [cursor, setCursor] = useState(() =>
-    Math.max(
-      0,
-      props.entries.findIndex((entry) => entry.current),
-    ),
-  );
+  const [filter, setFilter] = useState(props.initialFilter ?? "");
+  const [cursor, setCursor] = useState(() => {
+    const start = props.initialFilter?.trim().toLowerCase() ?? "";
+    const visible =
+      start === ""
+        ? props.entries
+        : props.entries.filter((entry) =>
+            `${entry.group ?? ""} ${entry.label} ${entry.hint ?? ""}`.toLowerCase().includes(start),
+          );
+    const keyed =
+      props.initialKey == null ? -1 : visible.findIndex((entry) => entry.key === props.initialKey);
+    return Math.max(0, keyed !== -1 ? keyed : visible.findIndex((entry) => entry.current));
+  });
   const needle = filter.trim().toLowerCase();
   const filtered =
     needle === ""
@@ -56,6 +68,8 @@ export function FilterList<T>(props: {
   useKeyboard((key: KeyEvent) => {
     key.preventDefault();
     if (key.name === "escape") return props.onClose();
+    const ctrlCommand = key.ctrl ? props.ctrlCommands?.[key.name] : undefined;
+    if (ctrlCommand !== undefined) return ctrlCommand();
     const ctrlAction = key.ctrl ? props.ctrlActions?.[key.name] : undefined;
     if (ctrlAction !== undefined) {
       const entry = filtered[index];
@@ -68,7 +82,10 @@ export function FilterList<T>(props: {
     if (key.name === "pagedown") return move(props.visibleRows);
     if (key.name === "return") {
       const entry = filtered[index];
-      if (entry !== undefined && !entry.disabled) props.onChoose(entry.value);
+      if (entry !== undefined && !entry.disabled) {
+        props.onPosition?.(entry.key, filter);
+        props.onChoose(entry.value);
+      }
       return;
     }
     if (props.filterable === false) {

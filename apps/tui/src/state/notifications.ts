@@ -4,6 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { APP_NAME } from "../config.ts";
 import { appAtomRegistry } from "../connection/runtime.ts";
 import { environmentThreadShells } from "./atoms.ts";
+import { readPrefs } from "./prefs.ts";
 import { isThreadRunning } from "./selectors.ts";
 
 interface Seen {
@@ -67,8 +68,10 @@ export function startThreadNotifications(
         const onScreen = options.activeThreadKey() === key && focused;
         if (onScreen) continue;
         const text = `${thread.title} ${what}`;
-        renderer.triggerNotification(text, APP_NAME);
-        if (options.activeThreadKey() !== key) options.onNotice(text);
+        const prefs = readPrefs();
+        if (prefs.desktopNotifications) renderer.triggerNotification(text, APP_NAME);
+        if (prefs.bell) process.stdout.write("\x07");
+        if (prefs.notices && options.activeThreadKey() !== key) options.onNotice(text);
       }
       previous = next;
     },

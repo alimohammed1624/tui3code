@@ -97,11 +97,12 @@ if (values.pair !== undefined) {
   const result = await runAtomCommand(
     appAtomRegistry,
     Onboarding.connectBearerToken,
-    { url: values.url, token: values.token },
+    // Shell captures can carry a trailing newline, and people paste the header form.
+    { url: values.url, token: values.token.trim().replace(/^Bearer\s+/i, "") },
     {},
     fileReporter,
   );
-  if (result._tag !== "Success") fail(`could not reach the server: ${describe(result.cause)}`);
+  if (result._tag !== "Success") fail(`could not connect: ${describe(result.cause)}`);
 }
 
 const release = appAtomRegistry.mount(environmentCatalog.catalogAtom);

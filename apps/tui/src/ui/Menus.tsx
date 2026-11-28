@@ -201,6 +201,8 @@ export function TextPrompt(props: {
   readonly label: string;
   readonly initial?: string;
   readonly placeholder?: string;
+  /** Enter on an empty field submits "" (to clear a setting). */
+  readonly allowEmpty?: boolean;
   readonly onSubmit: (value: string) => void;
   readonly onClose: () => void;
 }) {
@@ -211,10 +213,19 @@ export function TextPrompt(props: {
     }
   });
   return (
-    <Overlay title={props.title} width={80} height={8} footer="Enter save · Esc cancel">
+    <Overlay
+      title={props.title}
+      width={80}
+      height={8}
+      footer={
+        props.allowEmpty ? "Enter save (empty clears) · Esc cancel" : "Enter save · Esc cancel"
+      }
+    >
       <text fg={colors.muted}>{props.label}</text>
       <box border borderStyle="rounded" borderColor={colors.borderFocused} height={3}>
         <input
+          // A prompt that replaces another in place must not inherit its text.
+          key={`${props.title}\u0000${props.label}`}
           focused
           value={props.initial ?? ""}
           placeholder={props.placeholder ?? ""}
@@ -222,7 +233,7 @@ export function TextPrompt(props: {
           placeholderColor={colors.dim}
           onSubmit={(value) => {
             const text = String(value).trim();
-            if (text) props.onSubmit(text);
+            if (text || props.allowEmpty) props.onSubmit(text);
           }}
         />
       </box>

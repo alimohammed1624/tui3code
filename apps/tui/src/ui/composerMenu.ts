@@ -7,7 +7,7 @@ import {
 import type { ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { scoreQueryMatch } from "@t3tools/shared/searchRanking";
-import type { ProjectEntry, ServerProvider } from "@t3tools/contracts";
+import type { ProjectEntry, PullRequestListEntry, ServerProvider } from "@t3tools/contracts";
 
 export type ComposerMenuAction =
   | { readonly kind: "replace"; readonly text: string }
@@ -165,6 +165,21 @@ export function pathMenuItems(
       action: { kind: "replace", text: `${serializeComposerFileLink(entry.path)} ` },
     };
   });
+}
+
+/** The web composer's `#` menu: pull requests in this project, inserted as a link. */
+export function pullRequestMenuItems(
+  entries: ReadonlyArray<PullRequestListEntry>,
+): ReadonlyArray<ComposerMenuItem> {
+  return entries.map((entry) => ({
+    id: `pr:${entry.host}:${entry.repository}#${entry.number}`,
+    label: `#${entry.number} ${entry.title}`,
+    description: `${entry.isDraft ? "draft" : entry.state} · ${entry.headBranch}`,
+    action: {
+      kind: "replace",
+      text: `[${entry.repository}#${entry.number}: ${entry.title}](${entry.url}) `,
+    },
+  }));
 }
 
 /** Replaces the trigger's range, keeping one space after the inserted text. */

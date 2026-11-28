@@ -71,7 +71,7 @@ function diffFiles(result: OrchestrationGetTurnDiffResult): ReadonlyArray<DiffFi
 
 type DiffScope = { readonly kind: "turn"; readonly turnCount: number } | { readonly kind: "full" };
 
-function FilePatches(props: { readonly files: ReadonlyArray<DiffFile> }) {
+export function FilePatches(props: { readonly files: ReadonlyArray<DiffFile> }) {
   const [fileIndex, setFileIndex] = useState(0);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const last = props.files.length - 1;

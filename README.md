@@ -85,10 +85,19 @@ cd apps/tui && bun run build:binary                # or build a standalone dist/
 - Find in thread, go to file, a file browser, and project content search with a read-only viewer
 - Notifications when a thread you are not looking at finishes or needs you: in the app, and on the
   desktop in terminals that support it
-
-**Planned**
-
-- Settings, pull request and issue views, scheduled tasks, workflows, usage and MCP status
+- Settings saved to the server: default and text models, access mode, providers (enable,
+  disable, binary path), source control, worktrees, threads, projects and beta switches; this
+  terminal's notification options; and the keys, with adding and removing your own
+- Pull requests: list by state across projects, checks, description and diff; `#` in the
+  composer mentions one
+- Issues from project remotes and connected trackers: list, read with comments, mention, or start
+  a thread from one
+- Scheduled tasks: create, edit, run now, pause, resume and delete
+- Workflows: definitions, runs, their steps, answering their questions, cancel and resume
+- Usage: plan limits per provider, and spend and tokens per model by period
+- Sharing and access: the MCP address for outside agents, sign-in codes, pairing links, signed-in
+  clients to sign out, and issue tracker status
+- Servers: add by pairing link or address and token, show, rename, disconnect, reconnect, remove
 
 **Not planned:** features that need a graphical display, such as the browser preview, device
 viewer, voice input, and image or PDF viewers.

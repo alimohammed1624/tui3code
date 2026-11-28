@@ -17,6 +17,7 @@ import type {
   ProjectEntry,
   ProjectId,
   ProjectScript,
+  PullRequestListEntry,
   RunId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -48,6 +49,7 @@ import {
   resolveBindings,
   type TuiCommandId,
 } from "../state/keymap.ts";
+import { listPullRequests } from "../state/integrations.ts";
 import { startThreadNotifications } from "../state/notifications.ts";
 import {
   buildSidebarRows,
@@ -85,6 +87,7 @@ import {
   applyReplacement,
   MAX_MENU_ITEMS,
   pathMenuItems,
+  pullRequestMenuItems,
   skillMenuItems,
   slashMenuItems,
   type ComposerMenuItem,
@@ -94,6 +97,14 @@ import { GitPanel } from "./GitPanel.tsx";
 import { PlanPanel, planImplementationPrompt, type ProposedPlan } from "./PlanPanel.tsx";
 import { nextTerminalId, TerminalDrawer, useThreadTerminals } from "./TerminalDrawer.tsx";
 import { HelpOverlay } from "./HelpOverlay.tsx";
+import { IntegrationsPanel } from "./IntegrationsPanel.tsx";
+import { IssuesPanel } from "./IssuesPanel.tsx";
+import { PullRequestsPanel } from "./PullRequestsPanel.tsx";
+import { ScheduledTasksPanel } from "./ScheduledTasksPanel.tsx";
+import { ServersPanel } from "./ServersPanel.tsx";
+import { SettingsPanel } from "./SettingsPanel.tsx";
+import { UsagePanel } from "./UsagePanel.tsx";
+import { WorkflowsPanel } from "./WorkflowsPanel.tsx";
 import { Overlay } from "./Overlay.tsx";
 import { ModelPicker, RuntimeModePicker, TraitsPicker } from "./Pickers.tsx";
 import { ApprovalPanel, UserInputPanel } from "./RequestPanel.tsx";
@@ -121,7 +132,15 @@ type OverlayKind =
   | "menu"
   | "prompt"
   | "confirm"
-  | "archived";
+  | "archived"
+  | "settings"
+  | "pullRequests"
+  | "issues"
+  | "scheduled"
+  | "workflows"
+  | "usage"
+  | "integrations"
+  | "servers";
 
 interface MenuState {
   readonly title: string;
@@ -271,6 +290,9 @@ export function App() {
   const [menuDismissed, setMenuDismissed] = useState<string | null>(null);
   const [pathEntries, setPathEntries] = useState<ReadonlyArray<ProjectEntry>>([]);
   const pathSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pullRequestEntries, setPullRequestEntries] = useState<ReadonlyArray<PullRequestListEntry>>(
+    [],
+  );
   const [attachments, setAttachments] = useState<ReadonlyArray<PendingAttachment>>([]);
   const [freshArmed, setFreshArmed] = useState(false);
   const [flash, setFlash] = useState<{ readonly text: string; readonly color: string } | null>(
@@ -306,7 +328,12 @@ export function App() {
 
   // The selection is state, so this reference stays stable between renders.
   const threadRef = selection?.kind === "thread" ? selection : null;
-  const environmentId = selection?.environmentId ?? environments[0]?.environmentId ?? null;
+  // With nothing selected, pages open on a server that is up rather than the first one saved.
+  const environmentId =
+    selection?.environmentId ??
+    (environments.find((environment) => environment.phase === "connected") ?? environments[0])
+      ?.environmentId ??
+    null;
   const config = useAtomValue(
     environmentId === null ? EMPTY_CONFIG_ATOM : serverEnvironment.configValueAtom(environmentId),
   );
@@ -476,7 +503,9 @@ export function App() {
           ? pathMenuItems(pathEntries)
           : trigger.kind === "skill"
             ? skillMenuItems(trigger, selectedProvider, workspaceCwd)
-            : [];
+            : trigger.kind === "pull-request"
+              ? pullRequestMenuItems(pullRequestEntries)
+              : [];
   const menuActive = menuItems.length > 0;
   const menuSelected = Math.min(menuIndex, Math.max(0, menuItems.length - 1));
 
@@ -495,6 +524,26 @@ export function App() {
     }, 120);
   };
 
+  const searchPullRequests = (query: string) => {
+    if (pathSearchTimer.current !== null) clearTimeout(pathSearchTimer.current);
+    const project = currentProject();
+    if (project === null) return;
+    pathSearchTimer.current = setTimeout(() => {
+      const trimmed = query.trim().slice(0, 200);
+      void Actions.run(listPullRequests, {
+        environmentId: project.environmentId,
+        input: {
+          state: "all",
+          projectId: project.projectId,
+          limit: 20,
+          ...(trimmed === "" ? {} : { query: trimmed }),
+        },
+      }).then((result) => {
+        if (result.ok) setPullRequestEntries(result.value.entries);
+      });
+    }, 200);
+  };
+
   const syncTrigger = () => {
     const composer = composerRef.current;
     if (composer === null) return;
@@ -508,6 +557,7 @@ export function App() {
     }
     setTrigger(next);
     if (next?.kind === "path") searchPaths(next.query);
+    if (next?.kind === "pull-request") searchPullRequests(next.query);
   };
 
   const chooseMenuItem = (item: ComposerMenuItem) => {
@@ -1258,6 +1308,22 @@ export function App() {
       }
       case "tui.archived":
         return setOverlay("archived");
+      case "tui.settings":
+        return environmentId === null ? notify("No server yet.") : setOverlay("settings");
+      case "tui.pullRequests":
+        return environmentId === null ? notify("No server yet.") : setOverlay("pullRequests");
+      case "tui.issues":
+        return environmentId === null ? notify("No server yet.") : setOverlay("issues");
+      case "tui.scheduledTasks":
+        return environmentId === null ? notify("No server yet.") : setOverlay("scheduled");
+      case "tui.workflows":
+        return environmentId === null ? notify("No server yet.") : setOverlay("workflows");
+      case "usage.open":
+        return environmentId === null ? notify("No server yet.") : setOverlay("usage");
+      case "tui.integrations":
+        return environmentId === null ? notify("No server yet.") : setOverlay("integrations");
+      case "tui.servers":
+        return setOverlay("servers");
       case "tui.project.add":
         return addProject();
       case "tui.help":
@@ -1528,6 +1594,52 @@ export function App() {
       keyLabel: commandKeyLabel(bindings, spec.id),
     });
   }
+
+  const panelProject = currentProject();
+  const panelProjectShell =
+    panelProject === null
+      ? null
+      : (environments
+          .find((environment) => environment.environmentId === panelProject.environmentId)
+          ?.projects.find((project) => project.id === panelProject.projectId) ?? null);
+  const panelEnvironment =
+    environments.find((environment) => environment.environmentId === environmentId) ?? null;
+
+  /** Puts a reference into the composer, as the web composer's mention chips do. */
+  const insertIntoComposer = (text: string) => {
+    const composer = composerRef.current;
+    if (composer === null || selection === null) {
+      return notify("Open a thread or start one first, then mention it.", colors.muted);
+    }
+    const current = composer.plainText;
+    const next =
+      current === "" || /\s$/.test(current) ? `${current}${text} ` : `${current} ${text} `;
+    composer.setText(next);
+    composer.cursorOffset = next.length;
+    setOverlay(null);
+    setFocus("composer");
+  };
+
+  const startThreadWithText = (projectId: ProjectId, text: string) => {
+    if (environmentId === null) return;
+    startDraft(environmentId, projectId);
+    setOverlay(null);
+    // The composer keeps its text across the selection change; set it once the draft shows.
+    setTimeout(() => {
+      const composer = composerRef.current;
+      if (composer === null) return;
+      composer.setText(text);
+      composer.cursorOffset = text.length;
+    }, 0);
+    notify("Review the prompt, then Enter starts the thread.", colors.info);
+  };
+
+  const switchEnvironment = (target: EnvironmentId) => {
+    setOverlay(null);
+    const index = rows.findIndex((row) => row.environmentId === target);
+    if (index !== -1) setCursor(index);
+    setFocus("sidebar");
+  };
 
   const runPaletteAction = (id: string) => {
     setOverlay(null);
@@ -2054,6 +2166,83 @@ export function App() {
             setOverlay(null);
             void attachPath(path);
           }}
+        />
+      ) : null}
+      {overlay === "settings" && environmentId !== null ? (
+        <SettingsPanel
+          environmentId={environmentId}
+          environmentLabel={panelEnvironment?.label ?? environmentId}
+          config={config}
+          bindings={bindings}
+          onClose={() => setOverlay(null)}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "pullRequests" && environmentId !== null ? (
+        <PullRequestsPanel
+          environmentId={environmentId}
+          projectId={panelProject?.environmentId === environmentId ? panelProject.projectId : null}
+          projectTitle={panelProjectShell?.title ?? null}
+          onClose={() => setOverlay(null)}
+          onMention={insertIntoComposer}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "issues" && environmentId !== null ? (
+        <IssuesPanel
+          environmentId={environmentId}
+          projectId={panelProject?.environmentId === environmentId ? panelProject.projectId : null}
+          projectTitle={panelProjectShell?.title ?? null}
+          onClose={() => setOverlay(null)}
+          onMention={insertIntoComposer}
+          onStartThread={startThreadWithText}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "scheduled" && environmentId !== null ? (
+        <ScheduledTasksPanel
+          environmentId={environmentId}
+          config={config}
+          projects={panelEnvironment?.projects ?? []}
+          projectId={panelProject?.environmentId === environmentId ? panelProject.projectId : null}
+          onClose={() => setOverlay(null)}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "workflows" && environmentId !== null ? (
+        <WorkflowsPanel
+          environmentId={environmentId}
+          enabled={config?.settings.workflowsEnabled ?? false}
+          onClose={() => setOverlay(null)}
+          onOpenThread={(threadId) => {
+            setOverlay(null);
+            setSelection({ kind: "thread", environmentId, threadId: threadId as ThreadId });
+            setFocus("timeline");
+          }}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "usage" && environmentId !== null ? (
+        <UsagePanel
+          environmentId={environmentId}
+          config={config}
+          onClose={() => setOverlay(null)}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "integrations" && environmentId !== null ? (
+        <IntegrationsPanel
+          environmentId={environmentId}
+          onClose={() => setOverlay(null)}
+          notify={notify}
+        />
+      ) : null}
+      {overlay === "servers" ? (
+        <ServersPanel
+          activeEnvironmentId={environmentId}
+          onSwitch={switchEnvironment}
+          onClose={() => setOverlay(null)}
+          notify={notify}
         />
       ) : null}
       {overlay === "diff" && threadRef !== null ? (

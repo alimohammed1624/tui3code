@@ -66,5 +66,18 @@ in the same folder, never to the terminal.
 - Previous / next thread (`Alt+↑/↓`) and thread 1-9 (`Alt+1-9`)
 - When a thread you are not looking at finishes, fails or waits for you, the status line says so
   and the terminal gets a desktop notification if it supports one (OSC 9/777/99)
+- Settings (`F2`): the web Settings pages that make sense here, saved to the server; providers
+  can be enabled, disabled or pointed at another binary; "This terminal" holds the notification
+  options (`prefs.json` beside `connections.json`); Keybindings adds or removes your own keys
+- Pull requests (`Alt+R`): open, merged, closed or all, for this project or every project; open
+  one for its checks, description and diff (`d`); `m` mentions it in the composer, and `#` in the
+  composer searches them
+- Issues (`Alt+I`): from GitHub, GitLab or Forgejo remotes and connected Linear or Jira; `t`
+  starts a thread from an issue, `m` mentions it
+- Scheduled tasks, Workflows, Sharing and access, and Servers (command palette); Usage (`Alt+U`,
+  `g` allows reading a provider's usage files)
 
 Press `F1` (or `?` outside the composer) for every key.
+
+If `--url` with `--token` fails with "rejected this token", the token belongs to another server's
+data folder or was revoked; issue one with the same `--base-dir` the server runs with, or pair.
