@@ -11,8 +11,6 @@ its threads, agents, diffs, terminals and git tools without leaving the terminal
   <img src="./.github/readme/tui3/tui3-demo.gif" width="100%" alt="TUI3 Code demo: threads, a streaming reply, an approval, the diff viewer, terminal, git panel, command palette and settings" />
 </p>
 
-<p align="center"><a href="./.github/readme/tui3/tui3-demo.mp4">Watch the demo as MP4</a></p>
-
 ## How it works
 
 TUI3 Code is only a client. The server is the stock, unmodified T3 Code server (the `t3` command
@@ -110,13 +108,41 @@ viewer, voice input, and image or PDF viewers.
 
 ## Screenshots
 
-|                                                                                 |                                                                                             |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| ![Threads and chat](./.github/readme/tui3/01-sidebar-chat.png) Threads and chat | ![Streaming reply](./.github/readme/tui3/02b-streaming-reply.png) Markdown, code and tables |
-| ![Approval](./.github/readme/tui3/02-approval.png) Approvals                    | ![Diff viewer](./.github/readme/tui3/03-diff.png) Diff viewer                               |
-| ![Terminal](./.github/readme/tui3/04-terminal.png) Terminal                     | ![Git panel](./.github/readme/tui3/05-git.png) Git                                          |
-| ![Command palette](./.github/readme/tui3/06-palette.png) Command palette        | ![Settings](./.github/readme/tui3/07-settings.png) Settings                                 |
-| ![Keys](./.github/readme/tui3/08-help.png) Every key (F1)                       |                                                                                             |
+**Threads and chat**
+
+<img src="./.github/readme/tui3/01-sidebar-chat.png" width="100%" alt="Threads and chat" />
+
+**Markdown, code and tables**
+
+<img src="./.github/readme/tui3/02b-streaming-reply.png" width="100%" alt="Markdown, code and tables" />
+
+**Approvals**
+
+<img src="./.github/readme/tui3/02-approval.png" width="100%" alt="Approvals" />
+
+**Diff viewer**
+
+<img src="./.github/readme/tui3/03-diff.png" width="100%" alt="Diff viewer" />
+
+**Terminal**
+
+<img src="./.github/readme/tui3/04-terminal.png" width="100%" alt="Terminal" />
+
+**Git**
+
+<img src="./.github/readme/tui3/05-git.png" width="100%" alt="Git" />
+
+**Command palette**
+
+<img src="./.github/readme/tui3/06-palette.png" width="100%" alt="Command palette" />
+
+**Settings**
+
+<img src="./.github/readme/tui3/07-settings.png" width="100%" alt="Settings" />
+
+**Every key (F1)**
+
+<img src="./.github/readme/tui3/08-help.png" width="100%" alt="Every key (F1)" />
 
 ## Development
 
