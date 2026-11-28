@@ -36,7 +36,7 @@ const FILETYPES: Record<string, string> = {
   yaml: "yaml",
 };
 
-function filetypeFor(path: string): string | undefined {
+export function filetypeFor(path: string): string | undefined {
   return FILETYPES[path.split(".").at(-1)?.toLowerCase() ?? ""];
 }
 

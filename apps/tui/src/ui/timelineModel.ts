@@ -203,3 +203,60 @@ export function workGroupActive(items: ReadonlyArray<TurnItem>): boolean {
     (item) => item.status === "running" || item.status === "pending" || item.status === "waiting",
   );
 }
+
+/** The text find searches in a block: what the conversation shows, tool calls by their summary. */
+function blockSearchText(block: TimelineBlock, root: string | null): string {
+  if (block.kind === "work") {
+    return block.items.map((item) => describeWorkItem(item, root).text).join("\n");
+  }
+  const item = block.item;
+  switch (item.type) {
+    case "user_message":
+    case "assistant_message":
+      return item.text;
+    case "proposed_plan":
+      return item.markdown;
+    case "todo_list":
+      return item.steps.map((step) => step.text).join("\n");
+    case "error":
+      return item.failure.message;
+    case "system_notice":
+      return item.message;
+    default:
+      return "";
+  }
+}
+
+export interface FindMatch {
+  readonly blockKey: string;
+  /** The line the match is on, for the find bar. */
+  readonly line: string;
+}
+
+/** Case-insensitive matches in order, one per occurrence. */
+export function findInBlocks(
+  blocks: ReadonlyArray<TimelineBlock>,
+  query: string,
+  root: string | null,
+): ReadonlyArray<FindMatch> {
+  const needle = query.toLowerCase();
+  if (needle === "") return [];
+  const matches: FindMatch[] = [];
+  for (const block of blocks) {
+    for (const line of blockSearchText(block, root).split("\n")) {
+      const haystack = line.toLowerCase();
+      for (
+        let at = haystack.indexOf(needle);
+        at !== -1;
+        at = haystack.indexOf(needle, at + needle.length)
+      ) {
+        matches.push({ blockKey: block.key, line: line.trim() });
+      }
+    }
+  }
+  return matches;
+}
+
+export function blockElementId(key: string): string {
+  return `block-${key}`;
+}

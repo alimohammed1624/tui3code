@@ -9,7 +9,14 @@ import {
 } from "@t3tools/client-runtime/state/presentation";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
-import { createEnvironmentShellAtoms } from "@t3tools/client-runtime/state/shell";
+import {
+  createEnvironmentProjectAtoms,
+  createProjectEnvironmentAtoms,
+} from "@t3tools/client-runtime/state/projects";
+import {
+  createEnvironmentShellAtoms,
+  createEnvironmentSnapshotAtom,
+} from "@t3tools/client-runtime/state/shell";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -59,7 +66,18 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
 });
-export const orchestration = createOrchestrationEnvironmentAtoms(connectionAtomRuntime);
+export const orchestration = createOrchestrationEnvironmentAtoms(connectionAtomRuntime, {
+  shellState: environmentShell.stateValueAtom,
+});
+const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
+const environmentProjects = createEnvironmentProjectAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  snapshotAtom: environmentSnapshotAtom,
+  serverConfigValueAtom: serverEnvironment.configValueAtom,
+});
+export const projectEnvironment = createProjectEnvironmentAtoms(connectionAtomRuntime, {
+  projectAtom: environmentProjects.projectAtom,
+});
 
 /** What the sidebar draws for each enabled environment, in one read. */
 export const sidebarEnvironmentsAtom = Atom.make((get): ReadonlyArray<SidebarEnvironmentInput> => {

@@ -2,6 +2,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import { memo, type RefObject } from "react";
 
 import {
+  blockElementId,
   buildTimelineBlocks,
   describeWorkItem,
   type TimelineBlock,
@@ -143,7 +144,7 @@ const ConversationItem = memo(function ConversationItem(props: {
           title=" Proposed plan "
           {...(item.streaming
             ? {}
-            : { bottomTitle: " Ctrl+P implement or give feedback · Ctrl+E expand " })}
+            : { bottomTitle: " Alt+P implement or give feedback · Ctrl+E expand " })}
           paddingLeft={1}
           paddingRight={1}
           flexDirection="column"
@@ -212,11 +213,33 @@ function Block(props: {
   readonly block: TimelineBlock;
   readonly expandWork: boolean;
   readonly root: string | null;
+  readonly highlighted: boolean;
 }) {
-  return props.block.kind === "work" ? (
-    <WorkGroup items={props.block.items} expanded={props.expandWork} root={props.root} />
-  ) : (
-    <ConversationItem item={props.block.item} expanded={props.expandWork} />
+  return (
+    <box
+      id={blockElementId(props.block.key)}
+      flexDirection="column"
+      {...(props.highlighted
+        ? {
+            border: ["right"] as const,
+            borderColor: colors.warning,
+            backgroundColor: colors.panelFocused,
+          }
+        : {})}
+    >
+      {props.block.kind === "work" ? (
+        <WorkGroup
+          items={props.block.items}
+          expanded={props.expandWork || props.highlighted}
+          root={props.root}
+        />
+      ) : (
+        <ConversationItem
+          item={props.block.item}
+          expanded={props.expandWork || props.highlighted}
+        />
+      )}
+    </box>
   );
 }
 
@@ -230,6 +253,7 @@ export function Timeline({
   readonly focused: boolean;
   readonly scrollRef: RefObject<ScrollBoxRenderable | null>;
   readonly footer?: React.ReactNode;
+  readonly highlightKey?: string | null;
 }) {
   const blocks = buildTimelineBlocks(props.visibleTurnItems);
   return (
@@ -252,6 +276,7 @@ export function Timeline({
             block={block}
             expandWork={props.expandWork}
             root={props.workspaceRoot}
+            highlighted={block.key === props.highlightKey}
           />
         ))
       )}

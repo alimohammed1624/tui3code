@@ -44,6 +44,20 @@ export function nextTerminalId(existing: ReadonlyArray<string>): string {
   return `term-${index}`;
 }
 
+function writeTerminal(target: TerminalTarget, terminalId: string, data: string) {
+  if (data.length === 0) return;
+  void runAtomCommand(
+    appAtomRegistry,
+    terminalEnvironment.write,
+    {
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, terminalId, data },
+    },
+    {},
+    fileReporter,
+  );
+}
+
 export function useThreadTerminals(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,
@@ -67,6 +81,9 @@ function TerminalPane(props: {
   readonly focused: boolean;
   readonly rows: number;
   readonly onExit: () => void;
+  /** Typed into the shell once it runs, like a project script. */
+  readonly pendingInput?: string;
+  readonly onInputSent?: () => void;
 }) {
   const { target, terminalId } = props;
   const viewRef = useRef<EmbeddedTerminalRenderable | null>(null);
@@ -123,19 +140,19 @@ function TerminalPane(props: {
     else view.blur();
   }, [props.focused]);
 
-  const write = (data: string) => {
-    if (data.length === 0) return;
-    void runAtomCommand(
-      appAtomRegistry,
-      terminalEnvironment.write,
-      {
-        environmentId: target.environmentId,
-        input: { threadId: target.threadId, terminalId, data },
-      },
-      {},
-      fileReporter,
-    );
-  };
+  const { pendingInput, onInputSent } = props;
+  const sentInput = useRef<string | null>(null);
+  // The shell opens on the server; the script waits until it runs.
+  useEffect(() => {
+    if (pendingInput === undefined || status !== "running" || sentInput.current === pendingInput) {
+      return;
+    }
+    sentInput.current = pendingInput;
+    writeTerminal(target, terminalId, pendingInput);
+    onInputSent?.();
+  }, [pendingInput, status, onInputSent, target, terminalId]);
+
+  const write = (data: string) => writeTerminal(target, terminalId, data);
 
   return (
     <box flexDirection="column" height={props.rows} flexShrink={0}>
@@ -162,7 +179,10 @@ export function TerminalDrawer(props: {
   readonly focused: boolean;
   readonly height: number;
   readonly onExit: (terminalId: string) => void;
+  readonly pendingInputs?: Readonly<Record<string, string>>;
+  readonly onInputSent?: (terminalId: string) => void;
 }) {
+  const pendingInput = props.pendingInputs?.[props.activeId];
   return (
     <box
       border
@@ -193,6 +213,8 @@ export function TerminalDrawer(props: {
         focused={props.focused}
         rows={Math.max(1, props.height - 3)}
         onExit={() => props.onExit(props.activeId)}
+        {...(pendingInput === undefined ? {} : { pendingInput })}
+        onInputSent={() => props.onInputSent?.(props.activeId)}
       />
     </box>
   );

@@ -69,13 +69,15 @@ for config locations and options.
 - Git: commit, push, create PR, pull, branches, and new threads in their own worktree
 - Checkpoints: rewind a thread, or fork it from any turn
 - Proposed plans: implement, give feedback, copy or save
-
-**In progress**
-
-- Command palette and keybindings from the server's `keybindings.json`
-- Rename, delete, pin, archive and snooze threads; add and remove projects
-- Thread search, find in thread, file browser and project search
-- Notifications when a turn finishes or needs you
+- Command palette (`Ctrl+K`) with commands, thread search by title and by message, and new
+  threads in any project
+- Your own keys from the server's `keybindings.json`, where a terminal can send them
+- Rename, delete, pin, settle, snooze, mark unread and archive threads; an archived view to
+  restore them
+- Add, rename, pin, archive and remove projects; add, remove and run project scripts
+- Find in thread, go to file, a file browser, and project content search with a read-only viewer
+- Notifications when a thread you are not looking at finishes or needs you: in the app, and on the
+  desktop in terminals that support it
 
 **Planned**
 

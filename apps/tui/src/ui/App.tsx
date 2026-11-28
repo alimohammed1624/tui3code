@@ -1,6 +1,7 @@
 import type { KeyEvent, ScrollBoxRenderable, TextareaRenderable } from "@opentui/core";
 import { useAtomValue } from "@effect/atom-react";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import { inferProjectTitleFromPath } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -12,8 +13,10 @@ import type { ThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thr
 import type {
   EnvironmentId,
   ModelSelection,
+  OrchestrationProjectShell,
   ProjectEntry,
   ProjectId,
+  ProjectScript,
   RunId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -22,6 +25,7 @@ import type {
   VcsStatusResult,
 } from "@t3tools/contracts";
 import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
+import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -36,6 +40,15 @@ import {
   sidebarEnvironmentsAtom,
   threadEnvironment,
 } from "../state/atoms.ts";
+import {
+  COMMAND_SPECS,
+  commandKeyLabel,
+  type KeyContext,
+  matchCommand,
+  resolveBindings,
+  type TuiCommandId,
+} from "../state/keymap.ts";
+import { startThreadNotifications } from "../state/notifications.ts";
 import {
   buildSidebarRows,
   defaultModelSelection,
@@ -53,7 +66,21 @@ import {
   vcsEnvironment,
   type TurnAttachment,
 } from "../state/workspace.ts";
+import { ArchivedPanel, type ArchivedAction } from "./ArchivedPanel.tsx";
 import { CheckpointsPanel } from "./CheckpointsPanel.tsx";
+import { CommandPalette, type PaletteAction } from "./CommandPalette.tsx";
+import { ContentSearch, FileBrowser, FilePicker, FileViewer, type OpenFile } from "./Files.tsx";
+import {
+  ActionMenu,
+  ConfirmPrompt,
+  type MenuItem,
+  newScriptId,
+  parseSnoozeDuration,
+  projectMenuItems,
+  snoozePresetsFor,
+  TextPrompt,
+  threadMenuItems,
+} from "./Menus.tsx";
 import {
   applyReplacement,
   MAX_MENU_ITEMS,
@@ -73,6 +100,7 @@ import { ApprovalPanel, UserInputPanel } from "./RequestPanel.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { colors } from "./theme.ts";
 import { Timeline } from "./Timeline.tsx";
+import { blockElementId, buildTimelineBlocks, findInBlocks } from "./timelineModel.ts";
 
 type Focus = "sidebar" | "timeline" | "composer" | "terminal";
 type OverlayKind =
@@ -84,7 +112,42 @@ type OverlayKind =
   | "git"
   | "checkpoints"
   | "plan"
-  | "attach";
+  | "attach"
+  | "palette"
+  | "filePicker"
+  | "files"
+  | "contentSearch"
+  | "viewer"
+  | "menu"
+  | "prompt"
+  | "confirm"
+  | "archived";
+
+interface MenuState {
+  readonly title: string;
+  readonly items: ReadonlyArray<MenuItem>;
+  readonly onChoose: (id: string) => void;
+}
+
+interface PromptState {
+  readonly title: string;
+  readonly label: string;
+  readonly initial?: string;
+  readonly placeholder?: string;
+  readonly onSubmit: (value: string) => void;
+}
+
+interface ConfirmState {
+  readonly title: string;
+  readonly message: string;
+  readonly confirmLabel: string;
+  readonly onConfirm: () => void;
+}
+
+interface ProjectRef {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
 type Selection =
   | { readonly kind: "thread"; readonly environmentId: EnvironmentId; readonly threadId: ThreadId }
   | {
@@ -137,6 +200,30 @@ function visit(target: Actions.ThreadTarget, opened: boolean) {
   });
 }
 
+/** Snooze labels and wake-ups move by the minute. */
+function useMinuteTick() {
+  const [now, setNow] = useState(() => Date.now());
+  // A clock outside React.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** Items with submenus become "Parent: child" rows, for the palette. */
+function flattenMenu(items: ReadonlyArray<MenuItem>): ReadonlyArray<MenuItem> {
+  return items.flatMap((item) =>
+    item.children
+      ? item.children.map((child) => ({
+          ...child,
+          label: `${item.label}: ${child.label}`,
+          ...(item.disabled ? { disabled: true } : {}),
+        }))
+      : [item],
+  );
+}
+
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   // A running turn shows its elapsed time.
@@ -165,7 +252,13 @@ export function App() {
   const { width, height } = useTerminalDimensions();
   const [focus, setFocus] = useState<Focus>("sidebar");
   const [overlay, setOverlay] = useState<OverlayKind | null>(null);
-  const [cursor, setCursor] = useState(0);
+  // The cursor follows its row by key, so pinning or snoozing a thread keeps it selected.
+  const [cursorAt, setCursorAt] = useState<{ readonly key: string | null; readonly index: number }>(
+    {
+      key: null,
+      index: 0,
+    },
+  );
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [expandWork, setExpandWork] = useState(false);
@@ -184,13 +277,32 @@ export function App() {
     null,
   );
   const [sending, setSending] = useState(false);
+  const [viewerFile, setViewerFile] = useState<OpenFile | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [prompt, setPrompt] = useState<PromptState | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const [pendingInputs, setPendingInputs] = useState<
+    Record<string, Readonly<Record<string, string>>>
+  >({});
+  const minuteNow = useMinuteTick();
   const quitArmedAt = useRef(0);
   const composerRef = useRef<TextareaRenderable | null>(null);
   const timelineRef = useRef<ScrollBoxRenderable | null>(null);
 
   const environments = useAtomValue(sidebarEnvironmentsAtom);
   const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
-  const rows = buildSidebarRows(environments, threads, collapsed);
+  const rows = buildSidebarRows(environments, threads, collapsed, new Date(minuteNow));
+  const keyedCursor =
+    cursorAt.key === null ? -1 : rows.findIndex((row) => row.key === cursorAt.key);
+  const cursor =
+    keyedCursor !== -1 ? keyedCursor : Math.min(cursorAt.index, Math.max(0, rows.length - 1));
+  const setCursor = (next: number | ((current: number) => number)) => {
+    const index = typeof next === "function" ? next(cursor) : next;
+    setCursorAt({ key: rows[index]?.key ?? null, index });
+  };
 
   // The selection is state, so this reference stays stable between renders.
   const threadRef = selection?.kind === "thread" ? selection : null;
@@ -270,6 +382,24 @@ export function App() {
     setFlash({ text, color });
     setTimeout(() => setFlash((current) => (current?.text === text ? null : current)), 6000);
   };
+  const bindings = resolveBindings(config?.keybindings);
+
+  const notifyRef = useRef(notify);
+  const activeKeyRef = useRef(activeKey);
+  // Notifications read the open thread and the latest notify from outside React.
+  useEffect(() => {
+    notifyRef.current = notify;
+    activeKeyRef.current = activeKey;
+  });
+  // Thread events reach the desktop through the renderer for as long as the app runs.
+  useEffect(
+    () =>
+      startThreadNotifications(renderer, {
+        activeThreadKey: () => activeKeyRef.current,
+        onNotice: (text) => notifyRef.current(text, colors.info),
+      }),
+    [renderer],
+  );
 
   const workspaceCwd =
     shell?.worktreePath ?? threadProject?.workspaceRoot ?? draftProject?.workspaceRoot ?? null;
@@ -635,54 +765,585 @@ export function App() {
     process.exit(0);
   };
 
+  const copy = (text: string, what: string) => {
+    const copied = renderer.copyToClipboardOSC52(text);
+    notify(
+      copied ? `Copied ${what}.` : "This terminal does not support clipboard writes.",
+      copied ? colors.success : colors.muted,
+    );
+  };
+
+  const report = (result: Actions.ActionResult<unknown>, success?: string) => {
+    if (!result.ok) notify(result.error);
+    else if (success) notify(success, colors.success);
+  };
+
+  const ask = (next: PromptState) => {
+    setPrompt(next);
+    setOverlay("prompt");
+  };
+  const confirmThen = (next: ConfirmState) => {
+    setConfirm(next);
+    setOverlay("confirm");
+  };
+  const openMenu = (next: MenuState) => {
+    setMenu(next);
+    setOverlay("menu");
+  };
+
+  const shellFor = (target: Actions.ThreadTarget) =>
+    threads.find(
+      (thread) => thread.environmentId === target.environmentId && thread.id === target.threadId,
+    ) ?? null;
+  const projectFor = (target: ProjectRef): OrchestrationProjectShell | null =>
+    environments
+      .find((environment) => environment.environmentId === target.environmentId)
+      ?.projects.find((project) => project.id === target.projectId) ?? null;
+
+  const openThread = (target: Actions.ThreadTarget, searchQuery?: string) => {
+    setSelection({
+      kind: "thread",
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+    });
+    resetComposerExtras();
+    setFindOpen(false);
+    void Actions.run(threadEnvironment.visit, {
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        visitedAt: new Date().toISOString(),
+        opened: true,
+        ...(searchQuery ? { searchQuery } : {}),
+      },
+    });
+    const index = rows.findIndex(
+      (row) =>
+        row.kind === "thread" &&
+        row.environmentId === target.environmentId &&
+        row.threadId === target.threadId,
+    );
+    if (index !== -1) setCursor(index);
+    setFocus("composer");
+  };
+
+  const runScript = (project: OrchestrationProjectShell, script: ProjectScript) => {
+    if (
+      terminalKey === null ||
+      workspaceCwd === null ||
+      shell === null ||
+      shell.projectId !== project.id
+    ) {
+      notify(`Open a thread in ${project.title} to run its scripts.`, colors.muted);
+      return;
+    }
+    const id = nextTerminalId(shownTerminalIds);
+    setExtraTerminals((current) => ({
+      ...current,
+      [terminalKey]: [...(current[terminalKey] ?? []), id],
+    }));
+    setActiveTerminals((current) => ({ ...current, [terminalKey]: id }));
+    setPendingInputs((current) => ({
+      ...current,
+      [terminalKey]: { ...current[terminalKey], [id]: projectScriptTerminalInput(script.command) },
+    }));
+    setTerminalOpen(true);
+    setFocus("terminal");
+  };
+
+  const runThreadAction = (id: string, target: Actions.ThreadTarget) => {
+    setOverlay(null);
+    const thread = shellFor(target);
+    if (thread === null) return notify("That thread is not loaded.");
+    const project = projectFor({
+      environmentId: target.environmentId,
+      projectId: thread.projectId,
+    });
+    switch (id) {
+      case "pin":
+        return void Actions.pinThread(target).then((result) => report(result, "Pinned."));
+      case "unpin":
+        return void Actions.unpinThread(target).then((result) => report(result, "Unpinned."));
+      case "settle":
+        return void Actions.settleThread(target).then((result) => report(result, "Settled."));
+      case "unsettle":
+        return void Actions.unsettleThread(target).then((result) =>
+          report(result, "Back in the active list."),
+        );
+      case "unsnooze":
+        return void Actions.unsnoozeThread(target).then((result) => report(result, "Woken."));
+      case "mark-unread":
+        return void Actions.markThreadUnread(target).then((result) =>
+          report(result, "Marked unread."),
+        );
+      case "regenerate-title":
+        return void Actions.regenerateThreadTitle(target).then((result) =>
+          report(result, "Regenerating the title…"),
+        );
+      case "archive":
+        return void Actions.archiveThread(target).then((result) =>
+          report(result, "Archived. Shift+A in the thread list shows archived threads."),
+        );
+      case "rename":
+        return ask({
+          title: "Rename thread",
+          label: "Title",
+          initial: thread.title,
+          onSubmit: (title) => {
+            setOverlay(null);
+            void Actions.renameThread(target, title).then((result) => report(result, "Renamed."));
+          },
+        });
+      case "delete":
+        return confirmThen({
+          title: "Delete thread",
+          message: `Delete "${thread.title}" and its messages? This cannot be undone.`,
+          confirmLabel: "delete",
+          onConfirm: () => {
+            setOverlay(null);
+            if (threadRef?.threadId === target.threadId) setSelection(null);
+            void Actions.deleteThread(target).then((result) => report(result, "Deleted."));
+          },
+        });
+      case "copy-path":
+        return copy(thread.worktreePath ?? project?.workspaceRoot ?? "", "the path");
+      case "copy-branch":
+        return copy(thread.branch ?? "", "the branch");
+      case "copy-thread-id":
+        return copy(thread.id, "the thread ID");
+      case "snooze:custom":
+        return ask({
+          title: "Snooze until",
+          label: "How long: 45m, 3h, 2d, 1h30m",
+          placeholder: "3h",
+          onSubmit: (text) => {
+            const until = parseSnoozeDuration(text, new Date());
+            if (until === null) return notify(`"${text}" is not a duration like 45m, 3h or 2d.`);
+            setOverlay(null);
+            void Actions.snoozeThread(target, until).then((result) => report(result, "Snoozed."));
+          },
+        });
+      default: {
+        if (!id.startsWith("snooze:")) return;
+        const preset = snoozePresetsFor(config?.settings ?? null, new Date()).find(
+          (entry) => `snooze:${entry.id}` === id,
+        );
+        if (preset === undefined) return notify("That snooze time has passed. Choose another.");
+        return void Actions.snoozeThread(target, preset.snoozedUntil).then((result) =>
+          report(result, `Snoozed${preset.whenLabel ? ` until ${preset.whenLabel}` : ""}.`),
+        );
+      }
+    }
+  };
+
+  const runProjectAction = (id: string, target: ProjectRef) => {
+    setOverlay(null);
+    const project = projectFor(target);
+    if (project === null) return notify("That project is not loaded.");
+    const scripts = project.scripts ?? [];
+    switch (id) {
+      case "new-thread":
+        return startDraft(target.environmentId, target.projectId);
+      case "pin":
+      case "unpin":
+        return void Actions.updateProject(target, { pinned: id === "pin" }).then((result) =>
+          report(result, id === "pin" ? "Project pinned." : "Project unpinned."),
+        );
+      case "archive":
+      case "unarchive":
+        return void Actions.updateProject(target, { archived: id === "archive" }).then((result) =>
+          report(
+            result,
+            id === "archive"
+              ? "Project archived. Shift+A in the thread list shows it."
+              : "Project restored.",
+          ),
+        );
+      case "rename":
+        return ask({
+          title: "Rename project",
+          label: "Title",
+          initial: project.title,
+          onSubmit: (title) => {
+            setOverlay(null);
+            void Actions.updateProject(target, { title }).then((result) =>
+              report(result, "Renamed."),
+            );
+          },
+        });
+      case "copy-path":
+        return copy(project.workspaceRoot, "the path");
+      case "remove":
+        return confirmThen({
+          title: "Remove project",
+          message: `Remove "${project.title}" and its threads? Files on disk are not touched.`,
+          confirmLabel: "remove",
+          onConfirm: () => {
+            setOverlay(null);
+            if (selection !== null && currentProject()?.projectId === target.projectId) {
+              setSelection(null);
+            }
+            void Actions.removeProject(target).then((result) => report(result, "Removed."));
+          },
+        });
+      case "script:add":
+        return ask({
+          title: "Add script",
+          label: "Name",
+          placeholder: "Dev server",
+          onSubmit: (name) =>
+            ask({
+              title: `Add script · ${name}`,
+              label: "Command (runs in the thread's terminal)",
+              placeholder: "bun run dev",
+              onSubmit: (command) => {
+                setOverlay(null);
+                const script: ProjectScript = {
+                  id: newScriptId(name, scripts),
+                  name,
+                  command,
+                  icon: "play",
+                  runOnWorktreeCreate: false,
+                };
+                void Actions.updateProject(target, { scripts: [...scripts, script] }).then(
+                  (result) => report(result, `Added ${name}.`),
+                );
+              },
+            }),
+        });
+      default: {
+        const run = /^script:run:(.+)$/.exec(id);
+        const remove = /^script:remove:(.+)$/.exec(id);
+        const script = scripts.find((entry) => entry.id === (run ?? remove)?.[1]);
+        if (script === undefined) return;
+        if (run) return runScript(project, script);
+        return void Actions.updateProject(target, {
+          scripts: scripts.filter((entry) => entry.id !== script.id),
+        }).then((result) => report(result, `Removed ${script.name}.`));
+      }
+    }
+  };
+
+  const threadMenuFor = (target: Actions.ThreadTarget) => {
+    const thread = shellFor(target);
+    if (thread === null) return null;
+    return threadMenuItems(
+      thread,
+      snoozePresetsFor(config?.settings ?? null, new Date()),
+      new Date(),
+    );
+  };
+
+  const openThreadMenu = (target: Actions.ThreadTarget) => {
+    const items = threadMenuFor(target);
+    if (items === null) return;
+    openMenu({
+      title: shellFor(target)?.title ?? "Thread",
+      items,
+      onChoose: (id) => runThreadAction(id, target),
+    });
+  };
+
+  const projectMenuFor = (target: ProjectRef) => {
+    const project = projectFor(target);
+    if (project === null) return null;
+    return projectMenuItems(project, shell?.projectId === project.id && workspaceCwd !== null);
+  };
+
+  const openProjectMenu = (target: ProjectRef) => {
+    const items = projectMenuFor(target);
+    if (items === null) return;
+    openMenu({
+      title: projectFor(target)?.title ?? "Project",
+      items,
+      onChoose: (id) => runProjectAction(id, target),
+    });
+  };
+
+  const addProject = () => {
+    const environmentForProject = environmentId;
+    if (environmentForProject === null) return notify("Connect to a server first.");
+    ask({
+      title: "Add project",
+      label: "Folder on the server's machine (created if missing)",
+      placeholder: "/home/me/code/my-app",
+      onSubmit: (path) => {
+        setOverlay(null);
+        void Actions.addProject(environmentForProject, path, inferProjectTitleFromPath(path)).then(
+          (result) => report(result, `Added ${inferProjectTitleFromPath(path)}.`),
+        );
+      },
+    });
+  };
+
+  const onArchivedAction = async (action: ArchivedAction) => {
+    if (environmentId === null) return;
+    switch (action.kind) {
+      case "unarchive-project":
+        return report(
+          await Actions.updateProject(
+            { environmentId, projectId: action.projectId },
+            { archived: false },
+          ),
+          "Project restored.",
+        );
+      case "remove-project":
+        return report(
+          await Actions.removeProject({ environmentId, projectId: action.projectId }),
+          "Project removed.",
+        );
+      case "unarchive-thread":
+        return report(
+          await Actions.unarchiveThread({ environmentId, threadId: action.threadId }),
+          "Thread restored.",
+        );
+      case "delete-thread":
+        return report(
+          await Actions.deleteThread({ environmentId, threadId: action.threadId }),
+          "Thread deleted.",
+        );
+      case "open-thread":
+        setOverlay(null);
+        setSelection({ kind: "thread", environmentId, threadId: action.threadId });
+        setFocus("timeline");
+        notify("Archived thread. u in Shift+A restores it.", colors.muted);
+        return;
+    }
+  };
+
+  const threadRows = rows.filter((row) => row.kind === "thread");
+  const goToThreadRow = (index: number) => {
+    const row = threadRows[index];
+    if (row?.kind === "thread") openThread(row);
+  };
+  const stepThread = (step: number) => {
+    if (threadRows.length === 0) return;
+    const index = threadRows.findIndex((row) => row.key === activeKey);
+    goToThreadRow(index === -1 ? 0 : (index + step + threadRows.length) % threadRows.length);
+  };
+
+  const workspaceTarget =
+    cwdEnvironmentId !== null && workspaceCwd !== null
+      ? { environmentId: cwdEnvironmentId, cwd: workspaceCwd }
+      : null;
+  const needWorkspace = (next: OverlayKind) => {
+    if (workspaceTarget === null) notify("Select a thread or project first.", colors.muted);
+    else setOverlay(next);
+  };
+
+  const sidebarTarget = () => {
+    const row = rows[cursor];
+    if (focus === "sidebar" && row?.kind === "thread") return { thread: row } as const;
+    if (focus === "sidebar" && row?.kind === "project") return { project: row } as const;
+    if (threadRef !== null) return { thread: threadRef } as const;
+    return null;
+  };
+
+  const runCommand = (command: TuiCommandId) => {
+    switch (command) {
+      case "commandPalette.toggle":
+        return setOverlay("palette");
+      case "filePicker.toggle":
+        return needWorkspace("filePicker");
+      case "projectSearch.toggle":
+        return needWorkspace("contentSearch");
+      case "tui.files.browse":
+        return needWorkspace("files");
+      case "chat.find":
+        if (threadRef === null) return notify("Open a thread to find in it.", colors.muted);
+        setFindOpen(true);
+        setFindQuery("");
+        setFindIndex(0);
+        return setFocus("composer");
+      case "chat.new": {
+        const project = currentProject();
+        if (project !== null) startDraft(project.environmentId, project.projectId);
+        return;
+      }
+      case "sidebar.toggle":
+        return setFocus(focus === "sidebar" ? "composer" : "sidebar");
+      case "tui.focus.composer":
+        return setFocus("composer");
+      case "workspace.focusNext":
+      case "workspace.focusPrevious": {
+        const order = terminalVisible ? [...FOCUS_ORDER, "terminal" as const] : FOCUS_ORDER;
+        const step = command === "workspace.focusNext" ? 1 : -1;
+        return setFocus(order[(order.indexOf(focus) + step + order.length) % order.length]!);
+      }
+      case "modelPicker.toggle":
+        if (settings !== null || selection !== null) setOverlay("model");
+        return;
+      case "composer.effort":
+        if (settings !== null) setOverlay("traits");
+        return;
+      case "tui.accessMode":
+        if (settings !== null) setOverlay("access");
+        return;
+      case "tui.togglePlanMode":
+        return void toggleInteractionMode();
+      case "diff.toggle":
+        if (threadRef !== null) setOverlay("diff");
+        return;
+      case "tui.expandWork":
+        return setExpandWork(!expandWork);
+      case "tui.git":
+        return needWorkspace("git");
+      case "terminal.toggle":
+        if (terminalVisible && focus === "terminal") {
+          setTerminalOpen(false);
+          return setFocus("composer");
+        }
+        if (terminalVisible) return setFocus("terminal");
+        return openTerminal(false);
+      case "terminal.new":
+        return openTerminal(true);
+      case "terminal.close":
+        if (activeTerminalId !== null && terminalVisible) closeTerminal(activeTerminalId);
+        return;
+      case "terminal.previous":
+        return cycleTerminal(-1);
+      case "terminal.next":
+        return cycleTerminal(1);
+      case "tui.terminal.leave":
+        return setFocus("composer");
+      case "tui.checkpoints":
+        if (threadRef !== null) setOverlay("checkpoints");
+        return;
+      case "tui.plan":
+        if (latestPlan !== null) setOverlay("plan");
+        else notify("This thread has no proposed plan yet.", colors.muted);
+        return;
+      case "tui.attach":
+        if (selection !== null) setOverlay("attach");
+        return;
+      case "thread.steerQueuedMessage":
+        if (threadRef !== null && queuedCount > 0) {
+          void Actions.resumeQueue(threadRef).then((result) => report(result));
+        }
+        return;
+      case "tui.queue.removeLast": {
+        const lastQueued = queuedRuns.at(-1);
+        if (threadRef !== null && lastQueued !== undefined) {
+          void Actions.cancelQueuedRun(threadRef, lastQueued.run.id).then((result) =>
+            report(result),
+          );
+        }
+        return;
+      }
+      case "thread.previous":
+        return stepThread(-1);
+      case "thread.next":
+        return stepThread(1);
+      case "thread.pin":
+      case "thread.settle":
+      case "thread.copyReference": {
+        const target = sidebarTarget();
+        if (target === null || !("thread" in target)) return;
+        const thread = shellFor(target.thread);
+        if (thread === null) return;
+        if (command === "thread.copyReference") return copy(thread.id, "the thread ID");
+        if (command === "thread.pin") {
+          return runThreadAction(thread.pinnedAt === null ? "pin" : "unpin", target.thread);
+        }
+        return runThreadAction(
+          thread.settledOverride === "settled" ? "unsettle" : "settle",
+          target.thread,
+        );
+      }
+      case "tui.thread.actions": {
+        const target = sidebarTarget();
+        if (target === null) return notify("Select a thread first.", colors.muted);
+        if ("thread" in target) return openThreadMenu(target.thread);
+        return openProjectMenu(target.project);
+      }
+      case "tui.archived":
+        return setOverlay("archived");
+      case "tui.project.add":
+        return addProject();
+      case "tui.help":
+        return setOverlay("help");
+      case "tui.quit":
+        return quit();
+      default: {
+        const jump = /^thread\.jump\.([1-9])$/.exec(command);
+        if (jump) return goToThreadRow(Number(jump[1]) - 1);
+        const script = /^script\.(.+)\.run$/.exec(command);
+        if (script && threadProject !== null) {
+          const entry = (threadProject.scripts ?? []).find((item) => item.id === script[1]);
+          if (entry) runScript(threadProject, entry);
+        }
+      }
+    }
+  };
+
+  const findMatches =
+    findOpen && projection !== null
+      ? findInBlocks(
+          buildTimelineBlocks(projection.visibleTurnItems),
+          findQuery,
+          shell?.worktreePath ?? threadProject?.workspaceRoot ?? null,
+        )
+      : [];
+  const findCurrent =
+    findMatches.length === 0 ? null : findMatches[Math.min(findIndex, findMatches.length - 1)]!;
+  const stepFind = (step: number) => {
+    if (findMatches.length === 0) return;
+    setFindIndex(
+      (Math.min(findIndex, findMatches.length - 1) + step + findMatches.length) %
+        findMatches.length,
+    );
+  };
+  const findBlockKey = findCurrent?.blockKey ?? null;
+  // The timeline is a native scroll box; the match scrolls it.
+  useEffect(() => {
+    if (findBlockKey !== null) {
+      timelineRef.current?.scrollChildIntoView(blockElementId(findBlockKey), {
+        align: "start",
+        inset: 1,
+      });
+    }
+  }, [findBlockKey, timelineRef]);
+
   useKeyboard((key: KeyEvent) => {
     if (overlay !== null) return;
-    // Terminals send Ctrl+` as NUL, which arrives as Ctrl+Space.
-    if (key.ctrl && (key.name === "space" || key.name === "`" || key.sequence === "\u0000")) {
-      key.preventDefault();
-      if (terminalVisible && focus === "terminal") {
-        setTerminalOpen(false);
-        setFocus("composer");
-      } else if (terminalVisible) {
-        setFocus("terminal");
-      } else {
-        openTerminal(false);
+    const terminalFocused = focus === "terminal" && terminalVisible;
+    const context: KeyContext = {
+      terminalFocus: terminalFocused,
+      composerFocus: focus === "composer",
+      sidebarFocus: focus === "sidebar",
+      timelineFocus: focus === "timeline",
+      turnRunning: running,
+      typing: focus === "composer" || findOpen,
+    };
+    if (terminalFocused) {
+      const command = matchCommand(bindings, key, context);
+      if (command !== null) {
+        key.preventDefault();
+        return runCommand(command);
+      }
+      const slot =
+        key.meta && /^[1-9]$/.test(key.name) ? shownTerminalIds[Number(key.name) - 1] : undefined;
+      if (slot !== undefined && terminalKey !== null) {
+        key.preventDefault();
+        setActiveTerminals((current) => ({ ...current, [terminalKey]: slot }));
       }
       return;
     }
-    if (focus === "terminal" && terminalVisible) {
-      if (!key.meta) return;
-      const handled = (() => {
-        switch (key.name) {
-          case "up":
-            setFocus("composer");
-            return true;
-          case "t":
-            openTerminal(true);
-            return true;
-          case "left":
-            cycleTerminal(-1);
-            return true;
-          case "right":
-            cycleTerminal(1);
-            return true;
-          case "w":
-            if (activeTerminalId !== null) closeTerminal(activeTerminalId);
-            return true;
-          default: {
-            const slot = /^[1-9]$/.test(key.name)
-              ? shownTerminalIds[Number(key.name) - 1]
-              : undefined;
-            if (slot === undefined || terminalKey === null) return false;
-            setActiveTerminals((current) => ({ ...current, [terminalKey]: slot }));
-            return true;
-          }
-        }
-      })();
-      if (handled) key.preventDefault();
-      return;
+    if (findOpen) {
+      if (key.name === "escape") {
+        key.preventDefault();
+        return setFindOpen(false);
+      }
+      if (key.name === "down" || (key.name === "return" && !key.shift)) {
+        key.preventDefault();
+        return stepFind(1);
+      }
+      if (key.name === "up" || (key.name === "return" && key.shift)) {
+        key.preventDefault();
+        return stepFind(-1);
+      }
     }
-    if (focus === "composer" && menuActive) {
+    if (focus === "composer" && menuActive && !findOpen) {
       const choose = () => {
         const item = menuItems[menuSelected];
         if (item !== undefined) chooseMenuItem(item);
@@ -706,7 +1367,6 @@ export function App() {
           return setMenuDismissed(triggerKey);
       }
     }
-    if (key.ctrl && key.name === "q") return quit();
     if (key.ctrl && key.name === "c") {
       key.preventDefault();
       void stop().then((stopped) => {
@@ -717,87 +1377,18 @@ export function App() {
       });
       return;
     }
-    if (key.name === "f1" || (key.name === "?" && focus !== "composer")) {
+    if (key.name === "?" && focus !== "composer") {
       key.preventDefault();
       return setOverlay("help");
     }
     if (key.name === "tab" && !key.ctrl && userInput === null) {
       key.preventDefault();
-      const order = terminalVisible ? [...FOCUS_ORDER, "terminal" as const] : FOCUS_ORDER;
-      const index = order.indexOf(focus);
-      const step = key.shift ? -1 : 1;
-      return setFocus(order[(index + step + order.length) % order.length]!);
+      return runCommand(key.shift ? "workspace.focusPrevious" : "workspace.focusNext");
     }
-    if (key.ctrl) {
-      const handled = (() => {
-        switch (key.name) {
-          case "b":
-            setFocus("sidebar");
-            return true;
-          case "l":
-            setFocus("composer");
-            return true;
-          case "o":
-            if (settings !== null || selection !== null) setOverlay("model");
-            return true;
-          case "k":
-            if (settings !== null) setOverlay("traits");
-            return true;
-          case "a":
-            if (settings !== null) setOverlay("access");
-            return true;
-          case "t":
-            void toggleInteractionMode();
-            return true;
-          case "d":
-            if (threadRef !== null) setOverlay("diff");
-            return true;
-          case "e":
-            setExpandWork(!expandWork);
-            return true;
-          case "r":
-            if (threadRef !== null && queuedCount > 0) {
-              void Actions.resumeQueue(threadRef).then((result) => {
-                if (!result.ok) notify(result.error);
-              });
-            }
-            return true;
-          case "x": {
-            const lastQueued = queuedRuns.at(-1);
-            if (threadRef !== null && lastQueued !== undefined) {
-              void Actions.cancelQueuedRun(threadRef, lastQueued.run.id).then((result) => {
-                if (!result.ok) notify(result.error);
-              });
-            }
-            return true;
-          }
-          case "g":
-            if (cwdEnvironmentId !== null && workspaceCwd !== null) setOverlay("git");
-            else notify("Select a thread or project first.", colors.muted);
-            return true;
-          case "y":
-            if (threadRef !== null) setOverlay("checkpoints");
-            return true;
-          case "p":
-            if (latestPlan !== null) setOverlay("plan");
-            else notify("This thread has no proposed plan yet.", colors.muted);
-            return true;
-          case "f":
-            if (selection !== null) setOverlay("attach");
-            return true;
-          case "n": {
-            const project = currentProject();
-            if (project !== null) startDraft(project.environmentId, project.projectId);
-            return true;
-          }
-          default:
-            return false;
-        }
-      })();
-      if (handled) {
-        key.preventDefault();
-        return;
-      }
+    const command = matchCommand(bindings, key, context);
+    if (command !== null) {
+      key.preventDefault();
+      return runCommand(command);
     }
     if (focus === "composer") {
       if (key.name === "escape") {
@@ -808,6 +1399,11 @@ export function App() {
     }
     if (focus === "sidebar") {
       key.preventDefault();
+      const row = rows[cursor];
+      const threadRow = row?.kind === "thread" ? row : null;
+      const projectRow = row?.kind === "project" ? row : null;
+      const thread = threadRow === null ? null : shellFor(threadRow);
+      if (key.sequence === "+") return addProject();
       switch (key.name) {
         case "j":
         case "down":
@@ -820,28 +1416,129 @@ export function App() {
         case "return":
         case "l":
         case "right":
-          return openRow(rows[cursor]);
-        case "n": {
-          const row = rows[cursor];
-          if (row !== undefined && row.kind !== "environment")
+          return openRow(row);
+        case "n":
+          if (row !== undefined && row.kind !== "environment") {
             startDraft(row.environmentId, row.projectId);
+          }
+          return;
+        case "m":
+        case ".":
+          if (threadRow !== null) return openThreadMenu(threadRow);
+          if (projectRow !== null) return openProjectMenu(projectRow);
+          return;
+        case "p":
+          if (thread !== null && threadRow !== null) {
+            return runThreadAction(thread.pinnedAt === null ? "pin" : "unpin", threadRow);
+          }
+          if (projectRow !== null) {
+            return runProjectAction(projectRow.pinned ? "unpin" : "pin", projectRow);
+          }
+          return;
+        case "r":
+          if (threadRow !== null) return runThreadAction("rename", threadRow);
+          if (projectRow !== null) return runProjectAction("rename", projectRow);
+          return;
+        case "s":
+          if (thread !== null && threadRow !== null) {
+            runThreadAction(
+              thread.settledOverride === "settled" ? "unsettle" : "settle",
+              threadRow,
+            );
+          }
+          return;
+        case "z": {
+          if (threadRow === null) return;
+          if (row?.kind === "thread" && row.indicator === "snoozed") {
+            return runThreadAction("unsnooze", threadRow);
+          }
+          const snooze = threadMenuFor(threadRow)?.find((item) => item.id === "snooze");
+          if (snooze?.disabled) return notify("This thread needs you first; it cannot snooze.");
+          if (snooze?.children) {
+            openMenu({
+              title: "Snooze until",
+              items: snooze.children,
+              onChoose: (id) => runThreadAction(id, threadRow),
+            });
+          }
           return;
         }
+        case "u":
+          if (threadRow !== null) runThreadAction("mark-unread", threadRow);
+          return;
+        case "a":
+          if (key.shift) return setOverlay("archived");
+          if (threadRow !== null) return runThreadAction("archive", threadRow);
+          if (projectRow !== null) return runProjectAction("archive", projectRow);
+          return;
+        case "x":
+        case "delete":
+          if (threadRow !== null) return runThreadAction("delete", threadRow);
+          if (projectRow !== null) return runProjectAction("remove", projectRow);
+          return;
       }
       return;
     }
     if (focus === "timeline") {
       const scroll = timelineRef.current;
       if (scroll === null) return;
-      if (key.name === "j") scroll.scrollBy(1);
-      else if (key.name === "k") scroll.scrollBy(-1);
+      if (key.name === "j" || key.name === "down") scroll.scrollBy(1);
+      else if (key.name === "k" || key.name === "up") scroll.scrollBy(-1);
       else if (key.name === "g" && key.shift) scroll.scrollTo(scroll.scrollHeight);
       else if (key.name === "g") scroll.scrollTo(0);
-      else if (key.name === "space") scroll.scrollBy(scroll.viewport.height - 2);
+      else if (key.name === "space" || key.name === "pagedown") {
+        scroll.scrollBy(scroll.viewport.height - 2);
+      } else if (key.name === "pageup") scroll.scrollBy(-(scroll.viewport.height - 2));
       else return;
       key.preventDefault();
     }
   });
+
+  const paletteActions: PaletteAction[] = [];
+  if (threadRef !== null) {
+    for (const item of flattenMenu(threadMenuFor(threadRef) ?? [])) {
+      paletteActions.push({
+        id: `thread:${item.id}`,
+        title: item.label,
+        group: "Thread",
+        ...(item.disabled ? { disabled: true } : {}),
+      });
+    }
+  }
+  const paletteProject = currentProject();
+  if (paletteProject !== null) {
+    for (const item of flattenMenu(projectMenuFor(paletteProject) ?? [])) {
+      if (item.id === "new-thread") continue;
+      paletteActions.push({
+        id: `project:${item.id}`,
+        title: item.label.startsWith("Scripts: ") ? item.label.slice(9) : item.label,
+        group: "Project",
+        keywords: item.label.startsWith("Scripts: ") ? ["script", "scripts"] : [],
+        ...(item.disabled ? { disabled: true } : {}),
+      });
+    }
+  }
+  for (const spec of COMMAND_SPECS) {
+    if (/^thread\.jump\./.test(spec.id) || spec.id === "commandPalette.toggle") continue;
+    if (spec.inTerminal && spec.id !== "terminal.toggle" && spec.id !== "terminal.new") continue;
+    paletteActions.push({
+      id: `cmd:${spec.id}`,
+      title: spec.title,
+      group: "Commands",
+      keyLabel: commandKeyLabel(bindings, spec.id),
+    });
+  }
+
+  const runPaletteAction = (id: string) => {
+    setOverlay(null);
+    if (id.startsWith("cmd:")) return runCommand(id.slice(4) as TuiCommandId);
+    if (id.startsWith("thread:") && threadRef !== null) {
+      return runThreadAction(id.slice(7), threadRef);
+    }
+    if (id.startsWith("project:") && paletteProject !== null) {
+      return runProjectAction(id.slice(8), paletteProject);
+    }
+  };
 
   const sidebarWidth = Math.min(40, Math.max(26, Math.floor(width * 0.28)));
   const title =
@@ -879,7 +1576,9 @@ export function App() {
                 <text fg={colors.accent}>
                   <b>{APP_NAME}</b>
                 </text>
-                <text fg={colors.muted}>Pick a thread on the left, or press n on a project.</text>
+                <text fg={colors.muted}>
+                  Pick a thread on the left, press n on a project, or Ctrl+K for commands.
+                </text>
                 <text fg={colors.dim}>F1 or ? for keys</text>
               </box>
             ) : selection.kind === "draft" ? (
@@ -902,6 +1601,7 @@ export function App() {
                 workspaceRoot={shell?.worktreePath ?? threadProject?.workspaceRoot ?? null}
                 focused={focus === "timeline"}
                 scrollRef={timelineRef}
+                highlightKey={findOpen ? findBlockKey : null}
                 footer={
                   lastError && !running ? (
                     <box marginTop={1}>
@@ -988,6 +1688,37 @@ export function App() {
               <text fg={colors.dim}> ↑↓ choose · Tab/Enter insert · Esc dismiss</text>
             </box>
           ) : null}
+          {findOpen ? (
+            <box
+              border
+              borderStyle="rounded"
+              borderColor={colors.warning}
+              title=" Find in thread "
+              bottomTitle=" Enter/↓ next · Shift+Enter/↑ previous · Esc close "
+              flexDirection="row"
+              height={3}
+              flexShrink={0}
+            >
+              <input
+                focused={overlay === null}
+                placeholder="text to find"
+                textColor={colors.text}
+                placeholderColor={colors.dim}
+                onInput={(value) => {
+                  setFindQuery(String(value));
+                  setFindIndex(0);
+                }}
+                flexGrow={1}
+              />
+              <text fg={findQuery && findMatches.length === 0 ? colors.danger : colors.muted}>
+                {findQuery === ""
+                  ? ""
+                  : findMatches.length === 0
+                    ? " no matches "
+                    : ` ${Math.min(findIndex, findMatches.length - 1) + 1}/${findMatches.length}  ${truncate(findCurrent?.line ?? "", 40)} `}
+              </text>
+            </box>
+          ) : null}
           {attachments.length > 0 || freshArmed ? (
             <box flexDirection="row" paddingLeft={1} paddingRight={1} flexShrink={0}>
               <text>
@@ -998,7 +1729,7 @@ export function App() {
                     fg={colors.accent}
                   >{`[📎 ${entry.attachment.name}] `}</span>
                 ))}
-                {attachments.length > 0 ? <span fg={colors.dim}>Ctrl+F attach more</span> : null}
+                {attachments.length > 0 ? <span fg={colors.dim}>Alt+F attach more</span> : null}
               </text>
             </box>
           ) : null}
@@ -1018,7 +1749,11 @@ export function App() {
             <textarea
               ref={composerRef}
               focused={
-                focus === "composer" && overlay === null && approval === null && userInput === null
+                focus === "composer" &&
+                overlay === null &&
+                approval === null &&
+                userInput === null &&
+                !findOpen
               }
               placeholder={
                 approval !== null
@@ -1060,6 +1795,16 @@ export function App() {
               focused={focus === "terminal" && overlay === null}
               height={Math.max(8, Math.floor(height * 0.4))}
               onExit={closeTerminal}
+              {...(terminalKey === null || pendingInputs[terminalKey] === undefined
+                ? {}
+                : { pendingInputs: pendingInputs[terminalKey] })}
+              onInputSent={(terminalId) => {
+                if (terminalKey === null) return;
+                setPendingInputs((current) => {
+                  const { [terminalId]: _sent, ...rest } = current[terminalKey] ?? {};
+                  return { ...current, [terminalKey]: rest };
+                });
+              }}
             />
           ) : null}
         </box>
@@ -1086,9 +1831,118 @@ export function App() {
           {sending ? <span fg={colors.muted}>· sending… </span> : null}
           {flash ? <span fg={flash.color}>{`· ${flash.text}`}</span> : null}
         </text>
-        <text fg={colors.dim}>Ctrl+O model · Ctrl+G git · Ctrl+` terminal · F1 keys</text>
+        <text fg={colors.dim}>
+          {`${commandKeyLabel(bindings, "commandPalette.toggle")} commands · ${commandKeyLabel(bindings, "modelPicker.toggle")} model · ${commandKeyLabel(bindings, "tui.git")} git · F1 keys`}
+        </text>
       </box>
-      {overlay === "help" ? <HelpOverlay onClose={() => setOverlay(null)} /> : null}
+      {overlay === "help" ? (
+        <HelpOverlay bindings={bindings} onClose={() => setOverlay(null)} />
+      ) : null}
+      {overlay === "palette" ? (
+        <CommandPalette
+          actions={paletteActions}
+          threads={threads}
+          projects={environments.flatMap((environment) =>
+            environment.projects
+              .filter((project) => project.archivedAt === null)
+              .map((project) => ({
+                environmentId: environment.environmentId,
+                projectId: project.id,
+                title: project.title,
+              })),
+          )}
+          environmentIds={environments
+            .filter((environment) => environment.phase === "connected")
+            .map((environment) => environment.environmentId)}
+          height={Math.max(12, height - 4)}
+          onAction={runPaletteAction}
+          onOpenThread={(target, query) => {
+            setOverlay(null);
+            openThread(target, query);
+          }}
+          onNewThread={(environmentForThread, projectId) => {
+            setOverlay(null);
+            startDraft(environmentForThread, projectId);
+          }}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "filePicker" && workspaceTarget !== null ? (
+        <FilePicker
+          target={workspaceTarget}
+          height={Math.max(12, height - 4)}
+          onOpen={(file) => {
+            setViewerFile(file);
+            setOverlay("viewer");
+          }}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "files" && workspaceTarget !== null ? (
+        <FileBrowser
+          target={workspaceTarget}
+          height={Math.max(12, height - 4)}
+          onOpen={(file) => {
+            setViewerFile(file);
+            setOverlay("viewer");
+          }}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "contentSearch" && workspaceTarget !== null ? (
+        <ContentSearch
+          target={workspaceTarget}
+          height={Math.max(12, height - 4)}
+          onOpen={(file) => {
+            setViewerFile(file);
+            setOverlay("viewer");
+          }}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "viewer" && workspaceTarget !== null && viewerFile !== null ? (
+        <FileViewer target={workspaceTarget} file={viewerFile} onClose={() => setOverlay(null)} />
+      ) : null}
+      {overlay === "menu" && menu !== null ? (
+        <ActionMenu
+          title={menu.title}
+          items={menu.items}
+          onChoose={menu.onChoose}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "prompt" && prompt !== null ? (
+        <TextPrompt
+          key={prompt.title}
+          title={prompt.title}
+          label={prompt.label}
+          {...(prompt.initial === undefined ? {} : { initial: prompt.initial })}
+          {...(prompt.placeholder === undefined ? {} : { placeholder: prompt.placeholder })}
+          onSubmit={prompt.onSubmit}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "confirm" && confirm !== null ? (
+        <ConfirmPrompt
+          title={confirm.title}
+          message={confirm.message}
+          confirmLabel={confirm.confirmLabel}
+          onConfirm={confirm.onConfirm}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
+      {overlay === "archived" && environmentId !== null ? (
+        <ArchivedPanel
+          environmentId={environmentId}
+          projects={
+            environments.find((environment) => environment.environmentId === environmentId)
+              ?.projects ?? []
+          }
+          height={Math.max(12, height - 4)}
+          onAction={onArchivedAction}
+          onClose={() => setOverlay(null)}
+        />
+      ) : null}
       {overlay === "model" ? (
         <ModelPicker
           config={config}

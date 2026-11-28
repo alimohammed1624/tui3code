@@ -40,5 +40,20 @@ in the same folder, never to the terminal.
 - Composer: `/` commands (`/model`, `/side`, `/clear`, provider commands, skills), `@` file
   mentions, `$` skills, and file attachments by path (images inline, other files uploaded)
 - Proposed plans: implement here or in a new thread, give feedback, copy, save to the workspace
+- Command palette (`Ctrl+K`): commands with their keys, the open thread's and project's actions,
+  threads by title (and by message, searched on the server), and new threads in any project
+- Keys: rules you add to the server's `keybindings.json` replace the TUI's keys for the same
+  command when a terminal can send them (no Cmd, Ctrl+Shift or Ctrl+digit); `F1` lists the keys
+  in effect
+- Thread list: `m` actions menu, `p` pin, `r` rename, `s` settle, `z` snooze or wake (snoozed
+  threads wait at the bottom with their wake time), `u` mark unread, `a` archive, `x` delete,
+  `+` add a project, `Shift+A` archived threads and projects (restore or delete them)
+- Projects: rename, pin, archive, remove, and add, remove or run scripts (they run in a new
+  terminal in the open thread)
+- Find in thread (`Ctrl+F`), go to file (`Ctrl+P`), browse files (`Alt+B`), search project
+  contents (`Alt+S`), with a read-only, highlighted file viewer
+- Previous / next thread (`Alt+↑/↓`) and thread 1-9 (`Alt+1-9`)
+- When a thread you are not looking at finishes, fails or waits for you, the status line says so
+  and the terminal gets a desktop notification if it supports one (OSC 9/777/99)
 
 Press `F1` (or `?` outside the composer) for every key.

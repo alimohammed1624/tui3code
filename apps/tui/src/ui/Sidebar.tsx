@@ -42,7 +42,12 @@ export function Sidebar(props: {
       border
       borderStyle="rounded"
       borderColor={props.focused ? colors.borderFocused : colors.border}
-      title=" Threads "
+      title={(() => {
+        const unread = props.rows.filter(
+          (row) => row.kind === "thread" && row.indicator === "unread",
+        ).length;
+        return unread > 0 ? ` Threads · ${unread} unread ` : " Threads ";
+      })()}
       flexDirection="column"
       flexShrink={0}
     >
@@ -65,7 +70,7 @@ export function Sidebar(props: {
               <text key={row.key} bg={bg}>
                 <span fg={colors.muted}>{row.collapsed ? "▸ " : "▾ "}</span>
                 <span fg={colors.text}>
-                  <b>{truncate(row.title, inner - 8)}</b>
+                  <b>{truncate(`${row.pinned ? "⚑ " : ""}${row.title}`, inner - 8)}</b>
                 </span>
                 <span fg={colors.dim}>{` ${row.threadCount}`}</span>
               </text>
@@ -73,14 +78,15 @@ export function Sidebar(props: {
           }
           const indicator = INDICATOR_GLYPH[row.indicator];
           const active = row.key === props.activeKey;
+          const quiet = row.indicator === "settled" || row.indicator === "snoozed";
+          const suffix = row.snoozeLabel === null ? "" : ` ${row.snoozeLabel}`;
           return (
             <text key={row.key} bg={bg}>
               <span fg={indicator.color}>{`  ${indicator.glyph} `}</span>
-              <span
-                fg={active ? colors.accent : row.indicator === "settled" ? colors.dim : colors.text}
-              >
-                {truncate(`${row.pinned ? "⚑ " : ""}${row.title}`, inner - 5)}
+              <span fg={active ? colors.accent : quiet ? colors.dim : colors.text}>
+                {truncate(`${row.pinned ? "⚑ " : ""}${row.title}`, inner - 5 - suffix.length)}
               </span>
+              {suffix ? <span fg={colors.dim}>{suffix}</span> : null}
             </text>
           );
         })}

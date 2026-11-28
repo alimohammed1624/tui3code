@@ -10,6 +10,7 @@ import {
   type ChatFileAttachment,
   type EnvironmentId,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
+  ORCHESTRATION_V2_WS_METHODS,
   type UploadChatImageAttachment,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -28,6 +29,26 @@ const attachmentEnvironment = createAttachmentEnvironmentAtoms(connectionAtomRun
 export const searchProjectEntries = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "tui:projects:search-entries",
   tag: WS_METHODS.projectsSearchEntries,
+});
+
+export const listProjectEntries = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "tui:projects:list-entries",
+  tag: WS_METHODS.projectsListEntries,
+});
+
+export const readProjectFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "tui:projects:read-file",
+  tag: WS_METHODS.projectsReadFile,
+});
+
+export const searchProjectContents = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "tui:projects:search-contents",
+  tag: WS_METHODS.projectsSearchContents,
+});
+
+export const searchThreads = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "tui:orchestration:search-threads",
+  tag: ORCHESTRATION_V2_WS_METHODS.searchThreads,
 });
 
 export const writeProjectFile = createEnvironmentRpcCommand(connectionAtomRuntime, {

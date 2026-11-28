@@ -1,6 +1,7 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { effectiveSnoozed, snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -20,6 +21,7 @@ export type ThreadIndicator =
   | "error"
   | "plan"
   | "unread"
+  | "snoozed"
   | "settled"
   | "idle";
 
@@ -29,7 +31,8 @@ export function isThreadRunning(thread: Pick<EnvironmentThreadShell, "runtime">)
   return thread.runtime !== null && RUNNING_STATUSES.has(thread.runtime.status);
 }
 
-export function threadIndicator(thread: EnvironmentThreadShell): ThreadIndicator {
+export function threadIndicator(thread: EnvironmentThreadShell, nowIso: string): ThreadIndicator {
+  if (effectiveSnoozed(thread, { now: nowIso })) return "snoozed";
   if (thread.hasPendingApprovals) return "approval";
   if (thread.hasPendingUserInput) return "input";
   if (isThreadRunning(thread)) return "running";
@@ -57,6 +60,7 @@ export const INDICATOR_GLYPH: Record<
   error: { glyph: "✗", color: "#f2777a" },
   plan: { glyph: "◆", color: "#c3a6ff" },
   unread: { glyph: "•", color: "#5b8def" },
+  snoozed: { glyph: "z", color: "#7a8191" },
   settled: { glyph: " ", color: "#555b68" },
   idle: { glyph: " ", color: "#555b68" },
 };
@@ -78,6 +82,7 @@ export type SidebarRow =
       readonly title: string;
       readonly collapsed: boolean;
       readonly threadCount: number;
+      readonly pinned: boolean;
     }
   | {
       readonly kind: "thread";
@@ -88,6 +93,8 @@ export type SidebarRow =
       readonly title: string;
       readonly indicator: ThreadIndicator;
       readonly pinned: boolean;
+      /** "2h" until a snoozed thread wakes. */
+      readonly snoozeLabel: string | null;
     };
 
 export interface SidebarEnvironmentInput {
@@ -98,14 +105,20 @@ export interface SidebarEnvironmentInput {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
 }
 
-/** Pinned threads first in pin order, then active ones by recent activity, settled ones last. */
+/**
+ * Like the web sidebar's sections: pinned in pin order, active by recent activity, then snoozed,
+ * then settled. A snoozed thread leaves the pinned and active sections until it wakes.
+ */
 export function orderProjectThreads(
   threads: ReadonlyArray<EnvironmentThreadShell>,
+  nowIso: string,
 ): ReadonlyArray<EnvironmentThreadShell> {
-  const pinned = threads
+  const snoozed = (thread: EnvironmentThreadShell) => effectiveSnoozed(thread, { now: nowIso });
+  const awake = threads.filter((thread) => !snoozed(thread));
+  const pinned = awake
     .filter((thread) => thread.pinnedAt !== null)
     .toSorted((left, right) => (left.pinOrderKey ?? "").localeCompare(right.pinOrderKey ?? ""));
-  const rest = threads.filter((thread) => thread.pinnedAt === null);
+  const rest = awake.filter((thread) => thread.pinnedAt === null);
   const settled = (thread: EnvironmentThreadShell) =>
     thread.settledAt !== null && thread.settledOverride !== "active";
   return [
@@ -114,6 +127,9 @@ export function orderProjectThreads(
       rest.filter((thread) => !settled(thread)),
       "updated_at",
     ),
+    ...threads
+      .filter(snoozed)
+      .toSorted((left, right) => (left.snoozedUntil ?? "").localeCompare(right.snoozedUntil ?? "")),
     ...sortThreads(rest.filter(settled), "updated_at"),
   ];
 }
@@ -122,7 +138,9 @@ export function buildSidebarRows(
   environments: ReadonlyArray<SidebarEnvironmentInput>,
   threads: ReadonlyArray<EnvironmentThreadShell>,
   collapsedProjects: ReadonlySet<string>,
+  now: Date = new Date(),
 ): ReadonlyArray<SidebarRow> {
+  const nowIso = now.toISOString();
   const rows: SidebarRow[] = [];
   const showEnvironments = environments.length > 1;
   for (const environment of environments) {
@@ -151,6 +169,7 @@ export function buildSidebarRows(
           (thread) =>
             thread.environmentId === environment.environmentId && thread.projectId === project.id,
         ),
+        nowIso,
       );
       const collapsed = collapsedProjects.has(key);
       rows.push({
@@ -161,6 +180,7 @@ export function buildSidebarRows(
         title: project.title,
         collapsed,
         threadCount: projectThreads.length,
+        pinned: project.pinnedAt !== null,
       });
       if (collapsed) continue;
       for (const thread of projectThreads) {
@@ -171,8 +191,12 @@ export function buildSidebarRows(
           projectId: project.id,
           threadId: thread.id,
           title: thread.title,
-          indicator: threadIndicator(thread),
+          indicator: threadIndicator(thread, nowIso),
           pinned: thread.pinnedAt !== null,
+          snoozeLabel:
+            thread.snoozedUntil !== null && effectiveSnoozed(thread, { now: nowIso })
+              ? snoozeWakeLabel(thread.snoozedUntil, { now: nowIso })
+              : null,
         });
       }
     }

@@ -6,9 +6,10 @@ import {
 import {
   type EnvironmentId,
   MessageId,
+  ProjectId,
+  type ProjectScript,
   type PlanId,
   type ModelSelection,
-  type ProjectId,
   type ProviderApprovalDecision,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
@@ -21,7 +22,7 @@ import type * as Cause from "effect/Cause";
 
 import { appAtomRegistry } from "../connection/runtime.ts";
 import { fileReporter } from "../log.ts";
-import { threadEnvironment } from "./atoms.ts";
+import { projectEnvironment, threadEnvironment } from "./atoms.ts";
 import type { TurnAttachment } from "./workspace.ts";
 
 export type ActionResult<A> =
@@ -277,3 +278,106 @@ export async function forkSideChat(
   });
   return result.ok ? { ok: true, value: targetThreadId } : result;
 }
+
+function threadCommand<W>(
+  command: AtomCommandFor<W>,
+  target: ThreadTarget,
+  extra: Omit<W, "threadId"> = {} as Omit<W, "threadId">,
+) {
+  return run(command, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, ...extra } as W,
+  });
+}
+
+type AtomCommandFor<W> = AtomCommand<
+  { readonly environmentId: EnvironmentId; readonly input: W },
+  unknown,
+  unknown
+>;
+
+export const renameThread = (target: ThreadTarget, title: string) =>
+  run(threadEnvironment.updateMetadata, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, title },
+  });
+
+export const regenerateThreadTitle = (target: ThreadTarget) =>
+  run(threadEnvironment.updateMetadata, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, regenerateTitle: true },
+  });
+
+export const deleteThread = (target: ThreadTarget) =>
+  threadCommand(threadEnvironment.delete, target);
+export const archiveThread = (target: ThreadTarget) =>
+  threadCommand(threadEnvironment.archive, target);
+export const unarchiveThread = (target: ThreadTarget) =>
+  threadCommand(threadEnvironment.unarchive, target);
+export const pinThread = (target: ThreadTarget) => threadCommand(threadEnvironment.pin, target);
+export const unpinThread = (target: ThreadTarget) => threadCommand(threadEnvironment.unpin, target);
+export const settleThread = (target: ThreadTarget) =>
+  threadCommand(threadEnvironment.settle, target);
+export const unsettleThread = (target: ThreadTarget) =>
+  run(threadEnvironment.unsettle, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, reason: "user" as const },
+  });
+export const snoozeThread = (target: ThreadTarget, snoozedUntil: string) =>
+  run(threadEnvironment.snooze, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, snoozedUntil },
+  });
+export const unsnoozeThread = (target: ThreadTarget) =>
+  run(threadEnvironment.unsnooze, {
+    environmentId: target.environmentId,
+    input: { threadId: target.threadId, reason: "user" as const },
+  });
+export const markThreadUnread = (target: ThreadTarget) =>
+  threadCommand(threadEnvironment.markUnread, target);
+
+export interface ProjectTarget {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+/** Adds a folder on the server's machine as a project, like the web palette's Add project. */
+export async function addProject(
+  environmentId: EnvironmentId,
+  workspaceRoot: string,
+  title: string,
+): Promise<ActionResult<ProjectId>> {
+  const projectId = ProjectId.make(newId());
+  const result = await run(projectEnvironment.create, {
+    environmentId,
+    input: {
+      projectId,
+      title,
+      workspaceRoot,
+      createWorkspaceRootIfMissing: true,
+      defaultModelSelection: null,
+    },
+  });
+  return result.ok ? { ok: true, value: projectId } : result;
+}
+
+export const updateProject = (
+  target: ProjectTarget,
+  patch: {
+    readonly title?: string;
+    readonly pinned?: boolean;
+    readonly archived?: boolean;
+    readonly scripts?: ReadonlyArray<ProjectScript>;
+  },
+) =>
+  run(projectEnvironment.update, {
+    environmentId: target.environmentId,
+    input: { projectId: target.projectId, ...patch },
+  });
+
+/** Removes the project entry and its threads; files on disk stay. */
+export const removeProject = (target: ProjectTarget) =>
+  run(projectEnvironment.delete, {
+    environmentId: target.environmentId,
+    input: { projectId: target.projectId, force: true },
+  });
