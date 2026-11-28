@@ -13,7 +13,7 @@ import { providerLabel, providerUsable, RUNTIME_MODES } from "../state/selectors
 import { Overlay } from "./Overlay.tsx";
 import { colors } from "./theme.ts";
 
-interface ListEntry<T> {
+export interface ListEntry<T> {
   readonly key: string;
   readonly label: string;
   readonly hint?: string;
@@ -24,12 +24,14 @@ interface ListEntry<T> {
 }
 
 /** Filterable list: type to filter, ↑↓ to move, Enter to choose, Esc to close. */
-function FilterList<T>(props: {
+export function FilterList<T>(props: {
   readonly entries: ReadonlyArray<ListEntry<T>>;
   readonly onChoose: (value: T) => void;
   readonly onClose: () => void;
   readonly filterable?: boolean;
   readonly visibleRows: number;
+  /** Extra Ctrl+key actions on the highlighted row. */
+  readonly ctrlActions?: Readonly<Record<string, (value: T) => void>>;
 }) {
   const [filter, setFilter] = useState("");
   const [cursor, setCursor] = useState(() =>
@@ -54,6 +56,12 @@ function FilterList<T>(props: {
   useKeyboard((key: KeyEvent) => {
     key.preventDefault();
     if (key.name === "escape") return props.onClose();
+    const ctrlAction = key.ctrl ? props.ctrlActions?.[key.name] : undefined;
+    if (ctrlAction !== undefined) {
+      const entry = filtered[index];
+      if (entry !== undefined && !entry.disabled) ctrlAction(entry.value);
+      return;
+    }
     if (key.name === "up" || (key.ctrl && key.name === "p")) return move(-1);
     if (key.name === "down" || (key.ctrl && key.name === "n")) return move(1);
     if (key.name === "pageup") return move(-props.visibleRows);

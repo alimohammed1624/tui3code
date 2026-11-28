@@ -31,5 +31,14 @@ in the same folder, never to the terminal.
 - Approvals and agent questions
 - Model, model options (reasoning and so on), access mode, Plan/Build mode
 - Diff viewer for each turn and for the whole thread
+- Terminal drawer: the thread's shells, shared with web and mobile, several per thread
+- Git: branch and status, commit / push / create PR (with the default-branch prompt), pull,
+  switch or create branches
+- New threads in this folder or in a new worktree from a chosen base branch
+- Checkpoints: rewind the conversation (and restore files in worktree threads), or fork a thread
+  from any turn
+- Composer: `/` commands (`/model`, `/side`, `/clear`, provider commands, skills), `@` file
+  mentions, `$` skills, and file attachments by path (images inline, other files uploaded)
+- Proposed plans: implement here or in a new thread, give feedback, copy, save to the workspace
 
 Press `F1` (or `?` outside the composer) for every key.

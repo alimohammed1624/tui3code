@@ -8,10 +8,15 @@ import {
   type TurnItem,
   workGroupActive,
 } from "./timelineModel.ts";
+import { collapsedPlanPreview } from "./PlanPanel.tsx";
 import { colors, getSyntaxStyle } from "./theme.ts";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
-const UserMessage = memo(function UserMessage(props: { readonly text: string }) {
+const UserMessage = memo(function UserMessage(props: {
+  readonly text: string;
+  readonly attachments: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly freshContext: boolean;
+}) {
   return (
     <box
       border={["left"]}
@@ -22,8 +27,14 @@ const UserMessage = memo(function UserMessage(props: { readonly text: string }) 
     >
       <text fg={colors.user}>
         <b>You</b>
+        {props.freshContext ? <span fg={colors.info}> · fresh session</span> : null}
       </text>
       <text fg={colors.text}>{props.text}</text>
+      {props.attachments.length > 0 ? (
+        <text fg={colors.accent}>
+          {props.attachments.map((attachment) => `[📎 ${attachment.name}]`).join(" ")}
+        </text>
+      ) : null}
     </box>
   );
 });
@@ -107,11 +118,20 @@ function Notice(props: { readonly color: string; readonly text: string }) {
   );
 }
 
-const ConversationItem = memo(function ConversationItem(props: { readonly item: TurnItem }) {
+const ConversationItem = memo(function ConversationItem(props: {
+  readonly item: TurnItem;
+  readonly expanded: boolean;
+}) {
   const item = props.item;
   switch (item.type) {
     case "user_message":
-      return <UserMessage text={item.text} />;
+      return (
+        <UserMessage
+          text={item.text}
+          attachments={item.attachments}
+          freshContext={item.freshContext === true}
+        />
+      );
     case "assistant_message":
       return <AssistantMessage text={item.text} streaming={item.streaming} />;
     case "proposed_plan":
@@ -121,12 +141,17 @@ const ConversationItem = memo(function ConversationItem(props: { readonly item: 
           border
           borderColor={colors.user}
           title=" Proposed plan "
+          {...(item.streaming
+            ? {}
+            : { bottomTitle: " Ctrl+P implement or give feedback · Ctrl+E expand " })}
           paddingLeft={1}
           paddingRight={1}
           flexDirection="column"
         >
           <markdown
-            content={item.markdown}
+            content={
+              item.streaming || props.expanded ? item.markdown : collapsedPlanPreview(item.markdown)
+            }
             syntaxStyle={getSyntaxStyle()}
             streaming={item.streaming}
             conceal
@@ -191,7 +216,7 @@ function Block(props: {
   return props.block.kind === "work" ? (
     <WorkGroup items={props.block.items} expanded={props.expandWork} root={props.root} />
   ) : (
-    <ConversationItem item={props.block.item} />
+    <ConversationItem item={props.block.item} expanded={props.expandWork} />
   );
 }
 

@@ -6,6 +6,7 @@ import {
 import {
   type EnvironmentId,
   MessageId,
+  type PlanId,
   type ModelSelection,
   type ProjectId,
   type ProviderApprovalDecision,
@@ -21,6 +22,7 @@ import type * as Cause from "effect/Cause";
 import { appAtomRegistry } from "../connection/runtime.ts";
 import { fileReporter } from "../log.ts";
 import { threadEnvironment } from "./atoms.ts";
+import type { TurnAttachment } from "./workspace.ts";
 
 export type ActionResult<A> =
   | { readonly ok: true; readonly value: A }
@@ -63,19 +65,49 @@ function titleFromPrompt(text: string): string {
   return firstLine.length > 60 ? `${firstLine.slice(0, 57)}...` : firstLine || "New thread";
 }
 
-export function sendMessage(target: ThreadTarget, text: string, settings: TurnSettings) {
+export interface MessageExtras {
+  readonly attachments?: ReadonlyArray<TurnAttachment>;
+  /** Start a new provider session (`/clear`). */
+  readonly freshContext?: boolean;
+  /** Implements a proposed plan from this thread. */
+  readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
+}
+
+export function sendMessage(
+  target: ThreadTarget,
+  text: string,
+  settings: TurnSettings,
+  extras: MessageExtras = {},
+) {
   return run(threadEnvironment.startTurn, {
     environmentId: target.environmentId,
     input: {
       threadId: target.threadId,
-      message: { messageId: MessageId.make(newId()), role: "user", text, attachments: [] },
+      message: {
+        messageId: MessageId.make(newId()),
+        role: "user",
+        text,
+        attachments: extras.attachments ?? [],
+      },
       modelSelection: settings.modelSelection,
       runtimeMode: settings.runtimeMode,
       interactionMode: settings.interactionMode,
       dispatchMode: "auto",
+      ...(extras.freshContext ? { freshContext: true } : {}),
+      ...(extras.sourceProposedPlan ? { sourceProposedPlan: extras.sourceProposedPlan } : {}),
     },
   });
 }
+
+/** Where a new thread works: the project folder, or a new worktree branched from `baseBranch`. */
+export type NewThreadWorkspace =
+  | { readonly kind: "local" }
+  | {
+      readonly kind: "worktree";
+      readonly projectCwd: string;
+      readonly baseBranch: string;
+      readonly branch?: string;
+    };
 
 /** A draft becomes a thread with its first message, so empty threads are never created. */
 export async function startNewThread(
@@ -83,6 +115,8 @@ export async function startNewThread(
   projectId: ProjectId,
   text: string,
   settings: TurnSettings,
+  workspace: NewThreadWorkspace = { kind: "local" },
+  extras: MessageExtras = {},
 ): Promise<ActionResult<ThreadId>> {
   const threadId = ThreadId.make(newId());
   const title = titleFromPrompt(text);
@@ -90,7 +124,12 @@ export async function startNewThread(
     environmentId,
     input: {
       threadId,
-      message: { messageId: MessageId.make(newId()), role: "user", text, attachments: [] },
+      message: {
+        messageId: MessageId.make(newId()),
+        role: "user",
+        text,
+        attachments: extras.attachments ?? [],
+      },
       modelSelection: settings.modelSelection,
       titleSeed: title,
       runtimeMode: settings.runtimeMode,
@@ -106,6 +145,15 @@ export async function startNewThread(
           worktreePath: null,
           createdAt: new Date().toISOString(),
         },
+        ...(workspace.kind === "worktree"
+          ? {
+              prepareWorktree: {
+                projectCwd: workspace.projectCwd,
+                baseBranch: workspace.baseBranch,
+                ...(workspace.branch ? { branch: workspace.branch } : {}),
+              },
+            }
+          : {}),
       },
     },
   });
@@ -181,4 +229,51 @@ export function resumeQueue(target: ThreadTarget) {
     environmentId: target.environmentId,
     input: { threadId: target.threadId },
   });
+}
+
+export function revertCheckpoint(
+  target: ThreadTarget,
+  input: {
+    readonly turnCount: number;
+    readonly restoreFiles: boolean;
+    readonly checkpointId?: string | undefined;
+    readonly scopeId?: string | undefined;
+  },
+) {
+  return run(threadEnvironment.revertCheckpoint, {
+    environmentId: target.environmentId,
+    input: {
+      threadId: target.threadId,
+      turnCount: input.turnCount,
+      restoreFiles: input.restoreFiles,
+      ...(input.checkpointId !== undefined && input.scopeId !== undefined
+        ? { checkpointId: input.checkpointId, scopeId: input.scopeId }
+        : {}),
+    },
+  });
+}
+
+export async function forkFromRun(
+  target: ThreadTarget,
+  runId: RunId,
+  title: string,
+): Promise<ActionResult<ThreadId>> {
+  const targetThreadId = ThreadId.make(newId());
+  const result = await run(threadEnvironment.forkFromRun, {
+    environmentId: target.environmentId,
+    input: { sourceThreadId: target.threadId, targetThreadId, runId, title },
+  });
+  return result.ok ? { ok: true, value: targetThreadId } : result;
+}
+
+export async function forkSideChat(
+  target: ThreadTarget,
+  title: string,
+): Promise<ActionResult<ThreadId>> {
+  const targetThreadId = ThreadId.make(newId());
+  const result = await run(threadEnvironment.forkSideChat, {
+    environmentId: target.environmentId,
+    input: { sourceThreadId: target.threadId, targetThreadId, title },
+  });
+  return result.ok ? { ok: true, value: targetThreadId } : result;
 }
