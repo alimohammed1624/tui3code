@@ -400,6 +400,14 @@ export default defineConfig({
         },
       },
       {
+        // The terminal client owns its process, and an OpenTUI box `title` is its border label.
+        files: ["apps/tui/src/**"],
+        rules: {
+          "t3code/no-global-process-runtime": "off",
+          "t3code/no-native-title-tooltip": "off",
+        },
+      },
+      {
         files: ["apps/server/src/mcp/McpHttpServer.ts"],
         rules: { "t3code/no-raw-mcp-registration": "off" },
       },

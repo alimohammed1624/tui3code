@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // A terminal program owns its process: console, timers and Node builtins are its platform.
+        "diagnosticSeverity": {
+          "globalDate": "off",
+          "globalConsole": "off",
+          "globalRandom": "off",
+          "globalTimers": "off",
+          "globalFetch": "off",
+          "nodeBuiltinImport": "off",
+          "cryptoRandomUUID": "off"
+        }
+      }
+    ],
+    "types": ["bun"],
+    "lib": ["ESNext", "esnext.disposable", "DOM"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@opentui/react"
+  },
+  "include": ["src"]
+}
