@@ -7,6 +7,12 @@ its threads, agents, diffs, terminals and git tools without leaving the terminal
 > [T3 Code](https://github.com/pingdotgg/t3code) source code. It is not affiliated with, endorsed
 > by, or maintained by T3 Tools, Inc. Report TUI3 Code problems in this repository, not upstream.
 
+<p align="center">
+  <img src="./.github/readme/tui3/tui3-demo.gif" width="100%" alt="TUI3 Code demo: threads, a streaming reply, an approval, the diff viewer, terminal, git panel, command palette and settings" />
+</p>
+
+<p align="center"><a href="./.github/readme/tui3/tui3-demo.mp4">Watch the demo as MP4</a></p>
+
 ## How it works
 
 TUI3 Code is only a client. The server is the stock, unmodified T3 Code server (the `t3` command
@@ -101,6 +107,16 @@ cd apps/tui && bun run build:binary                # or build a standalone dist/
 
 **Not planned:** features that need a graphical display, such as the browser preview, device
 viewer, voice input, and image or PDF viewers.
+
+## Screenshots
+
+|                                                                                 |                                                                                             |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| ![Threads and chat](./.github/readme/tui3/01-sidebar-chat.png) Threads and chat | ![Streaming reply](./.github/readme/tui3/02b-streaming-reply.png) Markdown, code and tables |
+| ![Approval](./.github/readme/tui3/02-approval.png) Approvals                    | ![Diff viewer](./.github/readme/tui3/03-diff.png) Diff viewer                               |
+| ![Terminal](./.github/readme/tui3/04-terminal.png) Terminal                     | ![Git panel](./.github/readme/tui3/05-git.png) Git                                          |
+| ![Command palette](./.github/readme/tui3/06-palette.png) Command palette        | ![Settings](./.github/readme/tui3/07-settings.png) Settings                                 |
+| ![Keys](./.github/readme/tui3/08-help.png) Every key (F1)                       |                                                                                             |
 
 ## Development
 
