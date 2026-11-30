@@ -26,7 +26,7 @@ tui3 --url http://127.0.0.1:3773 --token <token>
 tui3
 ```
 
-From a checkout, run `bun apps/tui/src/bin.ts` (or `vp run dev:tui`) instead of `tui3`, with the
+From a checkout, run `bun apps/tui/src/bin.ts` (or `vp run dev`) instead of `tui3`, with the
 same options. `bun run build:binary` in this folder builds `dist/tui3` for the current platform;
 `.github/workflows/tui3-release.yml` builds every platform when a `tui3-v*` tag is pushed.
 

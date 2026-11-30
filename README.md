@@ -3,7 +3,7 @@
 A terminal client for coding agents. TUI3 Code connects to a standard T3 Code server and gives you
 its threads, agents, diffs, terminals and git tools without leaving the terminal.
 
-> **Unofficial.** TUI3 Code is an unofficial fork based on the
+> **Unofficial.** TUI3 Code is an unofficial project based on the
 > [T3 Code](https://github.com/pingdotgg/t3code) source code. It is not affiliated with, endorsed
 > by, or maintained by T3 Tools, Inc. Report TUI3 Code problems in this repository, not upstream.
 
@@ -147,16 +147,13 @@ viewer, voice input, and image or PDF viewers.
 
 ## Development
 
-Follow the upstream [development runbook](./docs/operations/00_development.md) to run a local
-server. The [architecture overview](./docs/internals/01_architecture.md) explains how the server
-and clients talk.
-
-This fork tracks upstream `main`. Changes stay inside `apps/tui` where possible, so upstream
-updates merge cleanly.
+This repository holds only the terminal client (`apps/tui`) and the shared packages it builds on
+(`packages/`). The server is the stock T3 Code server; run one locally with `npx t3@latest` for
+development. See [AGENTS.md](./AGENTS.md) for the commands to typecheck, test and build.
 
 ## License
 
 The source code is licensed under the [MIT License](./LICENSE).
 
-"T3 Code" and the T3 logos are trademarks of T3 Tools, Inc. This fork does not use them as its
-own branding. See [TRADEMARK.md](./TRADEMARK.md).
+"T3 Code" and the T3 logos are trademarks of T3 Tools, Inc. This project does not use them as
+its own branding. See [TRADEMARK.md](./TRADEMARK.md).
