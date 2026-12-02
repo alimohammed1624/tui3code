@@ -1,10 +1,4 @@
-<p align="center">
-  <picture>
-    <source srcset="./.github/readme/tui3/wordmark-dark.svg" media="(prefers-color-scheme: dark)">
-    <source srcset="./.github/readme/tui3/wordmark-light.svg" media="(prefers-color-scheme: light)">
-    <img src="./.github/readme/tui3/wordmark-light.svg" alt="TUI3 Code" width="380">
-  </picture>
-</p>
+<h1 align="center">TUI3 Code</h1>
 
 <p align="center">A terminal client for coding agents, built for T3 Code servers.</p>
 

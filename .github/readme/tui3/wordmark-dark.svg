@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="460" height="112" viewBox="0 0 460 112" role="img" aria-label="TUI3 Code">
-  <!-- mark: a terminal tile with a prompt chevron and a block cursor -->
-  <rect x="6" y="14" width="84" height="84" rx="18" fill="#178a6b"/>
-  <rect x="17" y="25" width="62" height="62" rx="9" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="3"/>
-  <polyline points="29,43 41,55 29,67" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="49" y="61" width="20" height="7" rx="2" fill="#ffffff"/>
-  <text x="110" y="70" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-1" fill="#e6edf3">TUI3 Code</text>
-  <text x="112" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#9198a1">a terminal client for T3 Code</text>
-</svg>
