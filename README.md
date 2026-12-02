@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<p align="center">A terminal client for coding agents. Your T3 Code threads, agents, diffs, terminals and git, without leaving the terminal.</p>
+<p align="center">A terminal client for coding agents, built for T3 Code servers.</p>
 
 <p align="center">
   <a href="https://github.com/alimohammed1624/tui3code/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/alimohammed1624/tui3code?style=flat-square&display_name=release"></a>
